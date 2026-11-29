@@ -99,7 +99,7 @@ internal sealed class RecordingNfoWriter : INfoWriter
     /// <returns>The matching writes</returns>
     public List<NfoWriteRecord> WritesOf(MediaKind kind)
     {
-        return Writes.Where(write => write.Item.Kind == kind).ToList();
+        return [.. Writes.Where(write => write.Item.Kind == kind)];
     }
 
     #endregion // Methods
