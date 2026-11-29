@@ -1925,27 +1925,26 @@ public sealed class PlexClientTests
         var accentedLetter = char.ConvertFromUtf32(0xE9);
         var overlong = new string('1', 65);
 
-        return
-        [
-            ["1/2", "/"],
-            ["1/../../accounts", "/../"],
-            [".", "."],
-            ["..", ".."],
-            [$"1{backslash}2", backslash],
-            ["1?X-Plex-Container-Size=100000", "?"],
-            ["1#", "#"],
-            ["1%2F2", "%"],
-            ["1&a=b", "&"],
-            ["1;a", ";"],
-            ["1:2", ":"],
-            ["1.2", "."],
-            ["1 2", " "],
-            [$"1{lineFeed}2", lineFeed],
-            [$"1{arabicDigit}", arabicDigit],
-            [$"1{fullWidthDigit}", fullWidthDigit],
-            [accentedLetter, accentedLetter],
-            [overlong, overlong]
-        ];
+        return [
+                   ["1/2", "/"],
+                   ["1/../../accounts", "/../"],
+                   [".", "."],
+                   ["..", ".."],
+                   [$"1{backslash}2", backslash],
+                   ["1?X-Plex-Container-Size=100000", "?"],
+                   ["1#", "#"],
+                   ["1%2F2", "%"],
+                   ["1&a=b", "&"],
+                   ["1;a", ";"],
+                   ["1:2", ":"],
+                   ["1.2", "."],
+                   ["1 2", " "],
+                   [$"1{lineFeed}2", lineFeed],
+                   [$"1{arabicDigit}", arabicDigit],
+                   [$"1{fullWidthDigit}", fullWidthDigit],
+                   [accentedLetter, accentedLetter],
+                   [overlong, overlong]
+               ];
     }
 
     /// <summary>

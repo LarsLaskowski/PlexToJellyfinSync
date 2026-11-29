@@ -40,12 +40,13 @@ public sealed class SecretLogRedactor : ILogRedactor
         // environment-variable driven, so a rotated token always restarts the container.
         var tokens = new[] { plexOptions.Value.Token, dashboardOptions.Value.Token };
 
-        _secrets = tokens.Where(secret => string.IsNullOrWhiteSpace(secret) == false)
-                         .Distinct(StringComparer.Ordinal)
+        _secrets = [
+                       .. tokens.Where(secret => string.IsNullOrWhiteSpace(secret) == false)
+                                .Distinct(StringComparer.Ordinal)
 
-                         // Longest first so a secret that is a prefix of another is not left partially unmasked.
-                         .OrderByDescending(secret => secret.Length)
-                         .ToArray();
+                                // Longest first so a secret that is a prefix of another is not left partially unmasked.
+                                .OrderByDescending(secret => secret.Length)
+                   ];
     }
 
     #endregion // Constructors

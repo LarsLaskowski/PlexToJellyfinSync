@@ -145,31 +145,32 @@ public sealed class PlexClient : IPlexClient
             return [];
         }
 
-        return metadata.ExternalIds
-                       .OfType<PlexGuid>()
-                       .Select(guid => guid.Id)
-                       .OfType<string>()
-                       .Where(id => id.IndexOf("://", StringComparison.Ordinal) > 0)
-                       .Select((id, index) =>
-                               {
-                                   var separatorIndex = id.IndexOf("://", StringComparison.Ordinal);
-                                   var type = id[..separatorIndex];
-                                   var value = id[(separatorIndex + 3)..];
-                                   var queryIndex = value.IndexOf('?', StringComparison.Ordinal);
+        return [
+                   .. metadata.ExternalIds
+                              .OfType<PlexGuid>()
+                              .Select(guid => guid.Id)
+                              .OfType<string>()
+                              .Where(id => id.IndexOf("://", StringComparison.Ordinal) > 0)
+                              .Select((id, index) =>
+                                      {
+                                          var separatorIndex = id.IndexOf("://", StringComparison.Ordinal);
+                                          var type = id[..separatorIndex];
+                                          var value = id[(separatorIndex + 3)..];
+                                          var queryIndex = value.IndexOf('?', StringComparison.Ordinal);
 
-                                   if (queryIndex >= 0)
-                                   {
-                                       value = value[..queryIndex];
-                                   }
-
-                                   return new UniqueId
+                                          if (queryIndex >= 0)
                                           {
-                                              Type = type,
-                                              Value = value,
-                                              IsDefault = index == 0
-                                          };
-                               })
-                       .ToList();
+                                              value = value[..queryIndex];
+                                          }
+
+                                          return new UniqueId
+                                                 {
+                                                     Type = type,
+                                                     Value = value,
+                                                     IsDefault = index == 0
+                                                 };
+                                      })
+               ];
     }
 
     /// <summary>
@@ -419,11 +420,12 @@ public sealed class PlexClient : IPlexClient
 
         if (metadata.Genre is not null)
         {
-            item.Genres = metadata.Genre
-                                  .OfType<PlexTag>()
-                                  .Where(g => string.IsNullOrWhiteSpace(g.Tag) == false)
-                                  .Select(g => g.Tag!)
-                                  .ToList();
+            item.Genres = [
+                              .. metadata.Genre
+                                         .OfType<PlexTag>()
+                                         .Where(g => string.IsNullOrWhiteSpace(g.Tag) == false)
+                                         .Select(g => g.Tag!)
+                          ];
         }
 
         if (string.IsNullOrWhiteSpace(metadata.OriginallyAvailableAt) == false
@@ -588,15 +590,16 @@ public sealed class PlexClient : IPlexClient
             return [];
         }
 
-        return directories.OfType<PlexDirectory>()
-                          .Where(IsLibraryKeyAccepted)
-                          .Select(d => new PlexLibrary
-                                       {
-                                           Key = d.Key!,
-                                           Title = d.Title ?? string.Empty,
-                                           Kind = MapKind(d.Type)
-                                       })
-                          .ToList();
+        return [
+                   .. directories.OfType<PlexDirectory>()
+                                 .Where(IsLibraryKeyAccepted)
+                                 .Select(d => new PlexLibrary
+                                              {
+                                                  Key = d.Key!,
+                                                  Title = d.Title ?? string.Empty,
+                                                  Kind = MapKind(d.Type)
+                                              })
+               ];
     }
 
     /// <inheritdoc/>
@@ -640,7 +643,7 @@ public sealed class PlexClient : IPlexClient
             start += HistoryPageSize;
         }
 
-        return result.OrderBy(e => e.ViewedAt).ToList();
+        return [.. result.OrderBy(e => e.ViewedAt)];
     }
 
     /// <inheritdoc/>

@@ -83,7 +83,7 @@ public sealed class SeriesAggregateWriter : ISeriesAggregateWriter
                                  Kind = MediaKind.Season,
                                  SeasonNumber = season.Key,
                                  Title = season.Key.HasValue ? $"Season {season.Key.Value}" : "Season",
-                                 Watch = WatchAggregator.Aggregate(season.Select(x => x.Episode.Watch).ToList())
+                                 Watch = WatchAggregator.Aggregate([.. season.Select(x => x.Episode.Watch)])
                              };
 
             await _itemWriter.WriteAggregateAsync(seasonItem, seasonDirectory, cancellationToken).ConfigureAwait(false);
@@ -104,7 +104,7 @@ public sealed class SeriesAggregateWriter : ISeriesAggregateWriter
                                 };
 
         seriesItem.Kind = MediaKind.Series;
-        seriesItem.Watch = WatchAggregator.Aggregate(mapped.Select(x => x.Episode.Watch).ToList());
+        seriesItem.Watch = WatchAggregator.Aggregate([.. mapped.Select(x => x.Episode.Watch)]);
 
         await _itemWriter.WriteAggregateAsync(seriesItem, showDirectory, cancellationToken).ConfigureAwait(false);
     }

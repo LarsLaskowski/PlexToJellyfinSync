@@ -265,6 +265,7 @@ public sealed class NfoWriter : INfoWriter
                            Async = true,
                            Encoding = encoding,
                            Indent = indent,
+                           NewLineHandling = NewLineHandling.None,
                            OmitXmlDeclaration = false
                        };
 
