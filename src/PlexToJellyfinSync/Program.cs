@@ -80,21 +80,7 @@ public static partial class Program
                     await next(context).ConfigureAwait(false);
                 });
 
-        app.MapGet("/health",
-                   (ISyncStatusProvider status) =>
-                   {
-                       var snapshot = status.GetSnapshot();
-
-                       return Results.Json(new
-                                           {
-                                               status = "ok",
-                                               plexConnected = snapshot.PlexConnected,
-                                               isRunning = snapshot.IsRunning,
-                                               lastPollAt = snapshot.LastPollAt,
-                                               lastReconcileAt = snapshot.LastReconcileAt,
-                                               errors = snapshot.Errors
-                                           });
-                   });
+        app.MapGet("/health", HealthEndpoint.HandleGetHealth);
 
         if (dashboardOptions.Enabled)
         {
