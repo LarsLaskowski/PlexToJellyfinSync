@@ -16,10 +16,17 @@ public static class HealthEndpoint
     /// <returns>The health result</returns>
     public static IResult HandleGetHealth(ISyncStatusProvider status)
     {
-        // Skeleton: removed with the implementation
-#pragma warning disable S1172, RH2003
-        throw new NotImplementedException();
-#pragma warning restore S1172, RH2003
+        var snapshot = status.GetSnapshot();
+
+        return Results.Json(new
+                            {
+                                status = "ok",
+                                plexConnected = snapshot.PlexConnected,
+                                isRunning = snapshot.IsRunning,
+                                lastPollAt = snapshot.LastPollAt,
+                                lastReconcileAt = snapshot.LastReconcileAt,
+                                errors = snapshot.Errors
+                            });
     }
 
     #endregion // Static methods

@@ -194,7 +194,7 @@ that implement it.
   environment variables under the `PLEXSYNC__` prefix ([Configuration](areas/configuration.md#sources)),
   registers `Worker` as a hosted service, registers `InMemoryLogProvider` as an `ILoggerProvider` so every
   `ILogger<T>` call in the app also lands in the dashboard's log buffer, maps the
-  [routes](areas/dashboard-and-auth.md#routes) — `GET /health` always, regardless of whether the dashboard
+  [routes](areas/dashboard-and-auth.md#routes) — `GET /health` always (its answer is built by `HealthEndpoint`), regardless of whether the dashboard
   itself is enabled — and adds the [security headers](areas/dashboard-and-auth.md#security-headers) to every
   response. `InMemoryLogger` runs every captured message and exception through
   `ILogRedactor`/`SecretLogRedactor` before an entry reaches the store. `Program.cs` also logs the startup
