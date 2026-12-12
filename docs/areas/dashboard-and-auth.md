@@ -29,8 +29,8 @@ the dashboard may be exposed; monitoring tools rely on `/health`.
 - The status page shows the current status snapshot and is updated whenever the status changes; it does not
   poll. The log page shows the buffered entries newest first with time, level, category and message, and can
   filter by minimum level and by text and pause its live updates.
-- Routes and the status page's content are implemented in `src/PlexToJellyfinSync/Program.cs` and
-  `src/PlexToJellyfinSync/Components/Pages/`.
+- Routes and the status page's content are implemented in `src/PlexToJellyfinSync/Program.cs`,
+  `src/PlexToJellyfinSync/HealthEndpoint.cs` and `src/PlexToJellyfinSync/Components/Pages/`.
 
 ### Security headers
 
