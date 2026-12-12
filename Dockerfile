@@ -1,6 +1,6 @@
 # Both base images are pinned by tag and multi-architecture index digest in the FROM line itself, the only place
 # Dependabot's docker updates read (decision 0034).
-FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine@sha256:52556c0fb9d0f609ae9aeab9efeeba96f4acc2f7038f7696f2235ccbdbb8e290 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-alpine@sha256:92a0af16d2c12d44bcbac29e985153764654e7242a42f3627cb5e03aa0a71a73 AS build
 WORKDIR /src
 
 COPY Directory.Build.props Directory.Packages.props PlexToJellyfinSync.slnx ./
@@ -13,7 +13,7 @@ RUN dotnet restore src/PlexToJellyfinSync/PlexToJellyfinSync.csproj
 COPY . .
 RUN dotnet publish src/PlexToJellyfinSync/PlexToJellyfinSync.csproj -c Release -o /app/publish
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine@sha256:d39b72ad1534fa0faf52b488bffb0762df7ba269d120f0338713d4dda2a41bf5
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-alpine@sha256:2ed709f1f77e0d3fd033bbf28d8b183ad636e0fe7aae11eb6a58c78b5d5ea11c
 
 # The label names the image and tag of the runtime FROM line above and is edited together with it.
 LABEL org.opencontainers.image.base.name="mcr.microsoft.com/dotnet/aspnet:11.0-alpine"
