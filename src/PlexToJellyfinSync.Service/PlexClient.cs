@@ -265,6 +265,54 @@ public sealed class PlexClient : IPlexClient
         return page.Count > 0 ? (page[0]?.RatingKey, page[0]?.ViewedAt) : null;
     }
 
+    /// <summary>
+    /// Map the optional details of a Plex metadata entry (runtime, genres, premiere date, season and episode
+    /// numbers, watch state) onto a media item
+    /// </summary>
+    /// <param name="metadata">Plex metadata entry</param>
+    /// <param name="kind">Kind of the item</param>
+    /// <param name="item">Media item to fill</param>
+    private static void MapDetails(PlexMetadata metadata, MediaKind kind, MediaItem item)
+    {
+        if (metadata.Duration is > 0)
+        {
+            item.RuntimeMinutes = (int)(metadata.Duration.Value / 60000);
+        }
+
+        if (metadata.Genre is not null)
+        {
+            item.Genres = [
+                              .. metadata.Genre
+                                         .OfType<PlexTag>()
+                                         .Where(g => string.IsNullOrWhiteSpace(g.Tag) == false)
+                                         .Select(g => g.Tag!)
+                          ];
+        }
+
+        if (string.IsNullOrWhiteSpace(metadata.OriginallyAvailableAt) == false
+            && DateTimeOffset.TryParse(metadata.OriginallyAvailableAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var premiered))
+        {
+            item.Premiered = premiered;
+        }
+
+        if (kind == MediaKind.Episode)
+        {
+            item.SeasonNumber = metadata.ParentIndex;
+            item.EpisodeNumber = metadata.Index;
+        }
+        else if (kind == MediaKind.Season)
+        {
+            item.SeasonNumber = metadata.Index;
+        }
+
+        item.Watch = new WatchInfo
+                     {
+                         PlayCount = metadata.ViewCount ?? 0,
+                         Watched = (metadata.ViewCount ?? 0) > 0,
+                         LastPlayed = FromEpoch(metadata.LastViewedAt)
+                     };
+    }
+
     #endregion // Static methods
 
     #region Methods
@@ -413,43 +461,7 @@ public sealed class PlexClient : IPlexClient
                        UniqueIds = ParseUniqueIds(metadata)
                    };
 
-        if (metadata.Duration is > 0)
-        {
-            item.RuntimeMinutes = (int)(metadata.Duration.Value / 60000);
-        }
-
-        if (metadata.Genre is not null)
-        {
-            item.Genres = [
-                              .. metadata.Genre
-                                         .OfType<PlexTag>()
-                                         .Where(g => string.IsNullOrWhiteSpace(g.Tag) == false)
-                                         .Select(g => g.Tag!)
-                          ];
-        }
-
-        if (string.IsNullOrWhiteSpace(metadata.OriginallyAvailableAt) == false
-            && DateTimeOffset.TryParse(metadata.OriginallyAvailableAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var premiered))
-        {
-            item.Premiered = premiered;
-        }
-
-        if (kind == MediaKind.Episode)
-        {
-            item.SeasonNumber = metadata.ParentIndex;
-            item.EpisodeNumber = metadata.Index;
-        }
-        else if (kind == MediaKind.Season)
-        {
-            item.SeasonNumber = metadata.Index;
-        }
-
-        item.Watch = new WatchInfo
-                     {
-                         PlayCount = metadata.ViewCount ?? 0,
-                         Watched = (metadata.ViewCount ?? 0) > 0,
-                         LastPlayed = FromEpoch(metadata.LastViewedAt)
-                     };
+        MapDetails(metadata, kind, item);
 
         return item;
     }

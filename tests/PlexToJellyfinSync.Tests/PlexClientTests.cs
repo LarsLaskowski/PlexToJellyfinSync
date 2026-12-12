@@ -800,6 +800,61 @@ public sealed class PlexClientTests
     }
 
     /// <summary>
+    /// The number of a season is taken from its own index and no episode number is set
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    public async Task PlexClientGetMediaItemMapsSeasonNumberOfSeason()
+    {
+        using var handler = new StubHttpMessageHandler();
+
+        handler.Responses["/library/metadata/777"] = """
+                                                     {"MediaContainer":{"Metadata":[{"ratingKey":"777","type":"season","title":"Season 3",
+                                                     "index":3,"parentIndex":9}]}}
+                                                     """;
+
+        using var httpClient = CreateHttpClient(handler);
+
+        var client = CreateClient(httpClient);
+
+        var item = await client.GetMediaItemAsync("777", CancellationToken.None);
+
+        Assert.IsNotNull(item, "The season should have been mapped!");
+        Assert.AreEqual(MediaKind.Season, item.Kind, "The media kind should be a season!");
+        Assert.AreEqual(3, item.SeasonNumber, "The season number should be taken from the index!");
+        Assert.IsNull(item.EpisodeNumber, "A season should carry no episode number!");
+    }
+
+    /// <summary>
+    /// Metadata without runtime, genres, premiere date and view count maps to an unwatched item without those details
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    public async Task PlexClientGetMediaItemWithoutOptionalDetailsMapsDefaults()
+    {
+        using var handler = new StubHttpMessageHandler();
+
+        handler.Responses["/library/metadata/778"] = """
+                                                     {"MediaContainer":{"Metadata":[{"ratingKey":"778","type":"movie","title":"Bare",
+                                                     "duration":0,"originallyAvailableAt":"not a date"}]}}
+                                                     """;
+
+        using var httpClient = CreateHttpClient(handler);
+
+        var client = CreateClient(httpClient);
+
+        var item = await client.GetMediaItemAsync("778", CancellationToken.None);
+
+        Assert.IsNotNull(item, "The movie should have been mapped!");
+        Assert.IsNull(item.RuntimeMinutes, "A zero duration should not set a runtime!");
+        Assert.IsNull(item.Premiered, "An unparsable premiere date should be ignored!");
+        Assert.IsFalse(item.Watch.Watched, "A missing view count should leave the item unwatched!");
+        Assert.AreEqual(0, item.Watch.PlayCount, "A missing view count should map to zero plays!");
+    }
+
+    /// <summary>
     /// External identifiers are split into type and value and the first one is the default
     /// </summary>
     /// <returns>Returns a task representing the asynchronous operation</returns>
