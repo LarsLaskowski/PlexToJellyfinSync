@@ -460,6 +460,63 @@ public sealed class SeriesAggregateWriterTests
     }
 
     /// <summary>
+    /// Watched season and series items carry play count one, however often the episodes were played
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC3")]
+    public async Task SeriesAggregateWriterAllWatchedWritesPlayCountOne()
+    {
+        var first = CreateEpisode("e1", 1, _seasonOneDirectory, watched: true, lastPlayed: _lastPlayed);
+        var second = CreateEpisode("e2", 1, _seasonOneDirectory, watched: true, lastPlayed: _firstPlayed);
+
+        first.Watch.PlayCount = 2;
+        second.Watch.PlayCount = 3;
+
+        var writer = CreateWriter();
+
+        await writer.WriteAggregatesAsync("s1", [first, second], _testContext.CancellationToken);
+
+        var season = _nfoWriter.WritesOf(MediaKind.Season).Single().Item.Watch;
+        var series = _nfoWriter.WritesOf(MediaKind.Series).Single().Item.Watch;
+
+        Assert.IsTrue(season.Watched, "The season should be watched!");
+        Assert.AreEqual(1, season.PlayCount, "A watched season counts as played once!");
+        Assert.AreEqual(_lastPlayed, season.LastPlayed, "The season should carry the latest play date!");
+        Assert.IsTrue(series.Watched, "The series should be watched!");
+        Assert.AreEqual(1, series.PlayCount, "A watched series counts as played once!");
+        Assert.AreEqual(_lastPlayed, series.LastPlayed, "The series should carry the latest play date!");
+    }
+
+    /// <summary>
+    /// Partially watched season and series items carry play count zero and no last play date
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC3")]
+    public async Task SeriesAggregateWriterPartiallyWatchedWritesPlayCountZero()
+    {
+        var watched = CreateEpisode("e1", 1, _seasonOneDirectory, watched: true);
+        var unwatched = CreateEpisode("e2", 1, _seasonOneDirectory, watched: false);
+
+        watched.Watch.PlayCount = 2;
+
+        var writer = CreateWriter();
+
+        await writer.WriteAggregatesAsync("s1", [watched, unwatched], _testContext.CancellationToken);
+
+        var season = _nfoWriter.WritesOf(MediaKind.Season).Single().Item.Watch;
+        var series = _nfoWriter.WritesOf(MediaKind.Series).Single().Item.Watch;
+
+        Assert.IsFalse(season.Watched, "A partially watched season should not be watched!");
+        Assert.AreEqual(0, season.PlayCount, "A partially watched season should not count as played!");
+        Assert.IsNull(season.LastPlayed, "A partially watched season should have no last play date!");
+        Assert.IsFalse(series.Watched, "A partially watched series should not be watched!");
+        Assert.AreEqual(0, series.PlayCount, "A partially watched series should not count as played!");
+        Assert.IsNull(series.LastPlayed, "A partially watched series should have no last play date!");
+    }
+
+    /// <summary>
     /// Create an episode
     /// </summary>
     /// <param name="ratingKey">Rating key</param>
