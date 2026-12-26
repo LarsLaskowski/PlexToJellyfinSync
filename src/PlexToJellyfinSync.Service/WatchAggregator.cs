@@ -14,9 +14,9 @@ public static class WatchAggregator
     /// </summary>
     /// <param name="children">Child watch states (for example episodes of a season)</param>
     /// <returns>Aggregated watch state</returns>
-    public static WatchInfo Aggregate(IReadOnlyCollection<WatchInfo> children)
+    public static WatchInfo Aggregate(IEnumerable<WatchInfo> children)
     {
-        if (children.Count == 0)
+        if (children.Any() == false)
         {
             return new WatchInfo();
         }
