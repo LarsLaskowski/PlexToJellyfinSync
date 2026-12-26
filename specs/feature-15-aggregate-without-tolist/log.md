@@ -7,3 +7,5 @@ are quoted in full.
 | ---- | ---- | ------ | ------ |
 | 2026-12-26 17:42 | 1 Intake | Orchestrator | feature: label enhancement (issue #15); branch claude/cool-galileo-s5krag (prescribed) at main eb30809; milestone v1.7.0, no Intake line |
 | 2026-12-26 17:43 | 2a Spec | Lead | RESULT: DONE — spec.md with 3 criteria; calls moved to SeriesAggregateWriter; Aggregate must accept a sequence and enumerate once (opus/medium · 57,561 tokens · 8 tool uses · 32 s · 10 in · 3,739 out · 174,241 cache read · 56,626 cache write · 196,399 weighted) |
+| 2026-12-26 17:43 | 2a Spec challenge | Devil's Advocate | VERDICT: OBJECTIONS 0 major, 3 minor — AC2 should also forbid buffering into a collection; AC1 should name watched, play count and last played; keep the last-played edge tests with one code path (opus/medium · 51,556 tokens · 6 tool uses · 31 s · 8 in · 3,477 out · 101,051 cache read · 50,025 cache write · 169,954 weighted) |
+| 2026-12-26 17:43 | 2a Challenge notes | Orchestrator | minor objections appended verbatim to spec.md |
