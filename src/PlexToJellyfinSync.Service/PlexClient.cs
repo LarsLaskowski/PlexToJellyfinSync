@@ -155,8 +155,8 @@ public sealed class PlexClient : IPlexClient
                                       {
                                           var separatorIndex = id.IndexOf("://", StringComparison.Ordinal);
                                           var type = id[..separatorIndex];
-                                          var value = id[(separatorIndex + 3)..];
-                                          var queryIndex = value.IndexOf('?', StringComparison.Ordinal);
+                                          var value = id.AsSpan(separatorIndex + 3);
+                                          var queryIndex = value.IndexOf('?');
 
                                           if (queryIndex >= 0)
                                           {
@@ -166,7 +166,7 @@ public sealed class PlexClient : IPlexClient
                                           return new UniqueId
                                                  {
                                                      Type = type,
-                                                     Value = value,
+                                                     Value = value.ToString(),
                                                      IsDefault = index == 0
                                                  };
                                       })
