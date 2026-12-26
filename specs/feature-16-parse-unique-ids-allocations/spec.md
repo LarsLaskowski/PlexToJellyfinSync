@@ -1,7 +1,7 @@
 # Spec: Avoid redundant string allocations when external ids are parsed
 
 Source: Issue #16
-Status: Draft
+Status: Approved by Lead
 
 ## Problem
 
@@ -16,7 +16,8 @@ The issue's snippet and line numbers are outdated; the code on `main` (`PlexClie
   copied again without it. This is the only throw-away string; an id without a query part has none.
 
 The gain is therefore smaller than the issue's "Medium": one short string per id with a query part. The Plex samples in
-`tests/PlexToJellyfinSync.Tests/TestData/Plex/` contain no such id in the `Guid` list.
+`tests/PlexToJellyfinSync.Tests/TestData/Plex/` contain no such id in the `Guid` list. No sample shows
+Plex sending such an id in the `Guid` list, so the saving on a real server may be zero.
 
 ## Scenarios
 
@@ -57,36 +58,22 @@ All of these behave as they do today; the change must not alter them.
 ## Open questions
 
 - Does the problem still exist, given the outdated snippet? Answered: yes, but only for ids with a query part (from
-  the code, see *Problem*).
+  the code, see *Problem*). No sample shows Plex sending such an id in the `Guid` list, so the saving on a real server
+  may be zero.
 
 ## Area documents
 
 None changes: no behavior a user can see changes. `docs/areas/path-mapping-and-nfo.md` keeps describing the `uniqueid`
 elements as it does now.
 
-## Challenge notes
+## Challenge
 
-Spec challenge, issue #16, `/home/user/PlexToJellyfinSync/specs/feature-16-parse-unique-ids-allocations/spec.md`
+The spec challenge raised three minor objections and confirmed the spec's claims about the code.
 
-The spec's factual claims hold. I read the code and ran no tests or measurements.
-- **Problem:** `src/PlexToJellyfinSync.Service/PlexClient.cs:141-177` makes one throw-away string, and only for an id with a `?` part.
-- **E1 to E4:** they match that code, including `a?b://c://d?e?f`.
-- **Scope:** `ParseUniqueIds` has one caller (`PlexClient.cs:461`), and I found no sibling path.
-
-Minor objections, as instructions:
-
-1. **minor, changes AC2.** AC2 does not say how it is verified, and a build that changes nothing passes every assertion on type, value, order and default flag.
-   - **Evidence:** `PlexClientGetMediaItemMapsUniqueIds` (`tests/PlexToJellyfinSync.Tests/PlexClientTests.cs:862-881`) already covers S1's query case on today's code.
-   - **Instruction (Lead):** Name in the plan a check that fails on the current code. It can be an allocation test whose id has a query part large enough for the extra copy to stand out from the rest of the request. Otherwise, make it an explicit `manual:` check by the Reviewer that no string containing the query part is created.
-   - **Caution for an allocation test:** tests run in parallel at method level (`tests/PlexToJellyfinSync.Tests/MSTestSettings.cs:1`), so a process-wide allocation counter is noisy. A per-thread counter is valid only if the whole call stays on one thread; I have not checked that. Compare against a baseline input rather than an absolute byte count.
-   - **Why minor:** the criterion is right; only its verification is missing.
-
-2. **minor.** The open question is answered "yes, but only for ids with a query part", but nothing in the repository shows that Plex sends such an id in the `Guid` list.
-   - **Evidence:** both samples have only plain ids there (`TestData/Plex/metadata-movie.json:134-144`, `metadata-episode.json:137-147`). The only `Guid` list entry with a query is the hand-written JSON at `PlexClientTests.cs:81`. The other `?lang=en` example, `PlexMetadataDeserializationTests.cs:25`, is the lowercase legacy `guid`, which `ParseUniqueIds` does not read.
-   - **Instruction (Lead):** Add to *Problem* and the answer: "No sample shows Plex sending such an id in the `Guid` list, so the saving on a real server may be zero." Do not claim a measurable gain or lower GC pressure in the PR description.
-   - **Why minor:** the owner asked for this change and it is harmless, so this corrects the stated benefit, not what is built.
-
-3. **minor.** AC1's "same as before" is only partly pinned by existing tests.
-   - **Evidence:** `PlexClientTests.cs:862-881` does not assert the second id's value (`949`). I found no `PlexClient` test for `://949`, a dropped id before the first kept one, the empty values of E2, or the repeated separators of E3.
-   - **Instruction (Lead, Tester):** Have the plan name tests for these E1 to E3 inputs with their expected type, value and default flag. They pass on today's code, so mark them as deferred to step 6, not as failing-first tests. E3 matters most: a rewrite that looks for `?` from the start of the id, not after the separator, breaks on `a?b://…`.
-   - **Why minor:** the spec already lists the inputs and results.
+1. AC2 names no check that fails on today's code: accepted. The plan names an allocation test that compares against a
+   baseline input on one thread; a probe on today's code showed the extra copy clearly (`plan.md`, *Verified facts*).
+   AC2's wording is unchanged.
+2. No evidence that Plex sends an id with a query part in the `Guid` list: accepted. *Problem* and *Open questions* say
+   so, and the pull request claims no measurable gain (`plan.md`, *Approach*).
+3. AC1 is only partly pinned by existing tests: accepted. The plan names tests for E1 to E4 and the missing value
+   `949`; they pass on today's code, so they are written in step 6.
