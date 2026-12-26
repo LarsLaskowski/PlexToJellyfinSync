@@ -12,24 +12,33 @@ public static class WatchAggregator
     /// <summary>
     /// Aggregate the watch states of child items
     /// </summary>
-    /// <param name="children">Child watch states (for example episodes of a season)</param>
+    /// <param name="children">Child watch states (for example episodes of a season); the sequence is read once and only up to the first unwatched child</param>
     /// <returns>Aggregated watch state</returns>
     public static WatchInfo Aggregate(IEnumerable<WatchInfo> children)
     {
-        if (children.Any() == false)
-        {
-            return new WatchInfo();
-        }
+        var hasChildren = false;
+        DateTimeOffset? lastPlayed = null;
 
-        var allWatched = children.All(c => c.Watched);
+        foreach (var child in children)
+        {
+            if (child.Watched == false)
+            {
+                return new WatchInfo();
+            }
+
+            hasChildren = true;
+
+            if (lastPlayed is null || child.LastPlayed > lastPlayed)
+            {
+                lastPlayed = child.LastPlayed;
+            }
+        }
 
         return new WatchInfo
                {
-                   Watched = allWatched,
-                   PlayCount = allWatched ? 1 : 0,
-                   LastPlayed = allWatched
-                                    ? children.Select(c => c.LastPlayed).Max()
-                                    : null
+                   Watched = hasChildren,
+                   PlayCount = hasChildren ? 1 : 0,
+                   LastPlayed = lastPlayed
                };
     }
 
