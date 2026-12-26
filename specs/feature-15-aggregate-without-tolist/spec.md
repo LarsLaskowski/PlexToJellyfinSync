@@ -1,7 +1,7 @@
 # Spec: Season and series aggregation without an intermediate list
 
 Source: Issue #15
-Status: Draft
+Status: Approved by Lead
 
 ## Problem
 
@@ -33,12 +33,15 @@ and the copy is written as a collection expression (`[.. season.Select(…)]`, `
 
 ## Acceptance criteria
 
-- AC1: `WatchAggregator.Aggregate` accepts a sequence that is not a collection and returns for it the watch state the
-  aggregation rule gives: all watched, partly watched, and empty (S1, E1).
-- AC2: `WatchAggregator.Aggregate` enumerates its input at most once, whether all, some or none of the episodes are
-  watched or the input is empty (N2).
-- AC3: `SeriesAggregateWriter` passes the watch states of a season and of a series to the aggregation without copying
-  them into a collection first, and the season and series items it writes are unchanged (S1, N1).
+- AC1: `WatchAggregator.Aggregate` accepts a sequence that is not a collection and returns for it the watched flag, play
+  count and last-played time the aggregation rule gives: watched, `1` and the newest time present when all are watched;
+  unwatched, `0` and none when one is not, or when the sequence is empty (S1, E1).
+- AC2: `WatchAggregator.Aggregate` starts reading its input at most once and reads nothing after the first unwatched
+  episode, for input that is all, partly or not watched, or empty (N2).
+- AC3: The season and series items `SeriesAggregateWriter` writes carry the same watched flag, play count and last-played
+  time as before (S1).
+- AC4: Neither `SeriesAggregateWriter` nor `WatchAggregator` puts the watch states of a season or series into a
+  collection (N1).
 
 ## Out of scope
 
@@ -56,29 +59,11 @@ and the copy is written as a collection expression (`[.. season.Select(…)]`, `
 
 - `docs/areas/sync-pipeline.md`: no change, the aggregation rule it states stays as it is.
 
-## Challenge notes
+## Challenge
 
-Challenge of /home/user/PlexToJellyfinSync/specs/feature-15-aggregate-without-tolist/spec.md (mode spec, read-only; no build or tests run).
-
-**What holds up**
-- **The copies still exist.** They are at `src/PlexToJellyfinSync.Service/SeriesAggregateWriter.cs:86` and `:107`, forced by the `IReadOnlyCollection<WatchInfo>` parameter at `WatchAggregator.cs:17`. These are the only two production callers.
-- **"Up to three times" (N2) is correct.** `WatchAggregator.cs` reads `Count`, then `All`, then `Select(...).Max()`.
-- **Both open-question answers are correct.** The upstream list is `List<(MediaItem Episode, string Local)>`.
-- **Scope and records fit.** Decision record 0018 and the aggregation rule in `docs/areas/sync-pipeline.md` are not contradicted, and the area document needs no change. The feature is not already present.
-
-**Objections**
-
-1. **minor, changes AC2: a build that only moves the copy passes every criterion.**
-   - Evidence: an `Aggregate(IEnumerable<WatchInfo>)` that starts with `children.ToList()` (or `as IReadOnlyCollection<WatchInfo> ?? [.. children]`) accepts a non-collection (AC1) and enumerates its input once (AC2). `SeriesAggregateWriter` then copies nothing "into a collection first" (AC3). N1 is still violated and the allocation the issue reports remains. It is also the obvious shortcut to satisfy AC2.
-   - Instruction: extend AC2 to "enumerates its input at most once **and does not buffer it into a collection**, ...". An enumeration-counting test cannot show this, so the plan should have the Reviewer check in the diff that `WatchAggregator.Aggregate` contains no `ToList`, `ToArray` or collection expression over its input.
-   - Why minor: N1 already states the intent. Only the criterion's wording is missing.
-
-2. **minor, changes AC1: nothing protects the aggregate's play count, and N2 forces that code to be rewritten.**
-   - Evidence: `docs/areas/sync-pipeline.md:141-143` fixes the play count at `1` when all are watched and `0` otherwise. A search for `PlayCount` in assertions under `tests/` finds only `PlexClientTests.cs:798` and `:854`, neither about aggregates. `WatchAggregatorAllWatchedReturnsWatched` uses children with play counts 1 and 2 but asserts only `Watched` and `LastPlayed`. A single-pass rewrite that sums or takes the maximum of the play counts would pass every existing test. E1 also promises play count `0` for empty input, which `WatchAggregatorNoChildrenReturnsDefault` does not assert.
-   - Instruction: have AC1 name all three fields (watched, play count, last-played time). The tests should assert play count `1` for an all-watched sequence whose children have other play counts, and `0` for partly watched and empty ones.
-   - Why minor: AC1's "the watch state the aggregation rule gives" already implies it. The Tester only needs to know that existing tests do not cover it.
-
-3. **minor: the last-played edge cases must survive the single pass.**
-   - Evidence: today `Select(c => c.LastPlayed).Max()` ignores `null` values, returns `null` when all are `null`, and keeps a real `DateTimeOffset.MinValue`. A hand-written loop can break this, for example by using `MinValue` as its start value. `WatchAggregatorTests` covers these cases (`...WithMinValueLastPlayedReturnsMinValue`, `...WithMixedLastPlayedReturnsMaxOfPresentValues`, `...WithoutLastPlayedReturnsNull`). It passes `List<WatchInfo>`, so a separate fast path for collections would leave the sequence path untested.
-   - Instruction: keep those three tests unchanged. The Dev uses one code path for all inputs, with no type check for collections.
-   - Why minor: existing tests already catch the defect if there is only one path.
+- **A build that only moves the copy into `Aggregate` passes every criterion (minor).** Accepted: AC4 now forbids the
+  copy in both types. AC2 also ends the read at the first unwatched episode, which a test can observe and an
+  up-front copy fails.
+- **Nothing protects the play count (minor).** Accepted: AC1 and AC3 name all three fields and their values.
+- **The last-played edge cases must survive the single pass (minor).** Accepted: AC1 says "newest time present"; the plan
+  keeps the three existing tests unchanged and allows one code path only, without a type check for collections.
