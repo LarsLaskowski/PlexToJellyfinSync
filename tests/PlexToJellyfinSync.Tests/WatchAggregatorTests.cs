@@ -173,5 +173,113 @@ public sealed class WatchAggregatorTests
         Assert.IsNull(result.LastPlayed, "Empty aggregate should have no last played!");
     }
 
+    /// <summary>
+    /// A sequence of watched children is read in a single pass
+    /// </summary>
+    [TestMethod]
+    [TestCategory("AC2")]
+    public void WatchAggregatorAllWatchedSequenceIsReadOnce()
+    {
+        var children = new List<WatchInfo>
+                       {
+                           new()
+                           {
+                               Watched = true,
+                               PlayCount = 2,
+                               LastPlayed = DateTimeOffset.UnixEpoch.AddDays(1)
+                           },
+                           new()
+                           {
+                               Watched = true,
+                               PlayCount = 3,
+                               LastPlayed = DateTimeOffset.UnixEpoch.AddDays(2)
+                           }
+                       };
+        var readStarts = new List<int>();
+        var handedOut = new List<WatchInfo>();
+
+        WatchAggregator.Aggregate(ReadRecorded(children, readStarts, handedOut));
+
+        Assert.HasCount(1, readStarts, "The sequence should be read only once, since each read repeats the projection!");
+        Assert.AreSequenceEqual(children, handedOut, "Every watched child should be handed out exactly once!");
+    }
+
+    /// <summary>
+    /// Reading a partially watched sequence ends at the first unwatched child
+    /// </summary>
+    [TestMethod]
+    [TestCategory("AC2")]
+    public void WatchAggregatorPartiallyWatchedSequenceStopsAtFirstUnwatched()
+    {
+        var children = new List<WatchInfo>
+                       {
+                           new()
+                           {
+                               Watched = true
+                           },
+                           new()
+                           {
+                               Watched = false
+                           },
+                           new()
+                           {
+                               Watched = true
+                           }
+                       };
+        var readStarts = new List<int>();
+        var handedOut = new List<WatchInfo>();
+
+        WatchAggregator.Aggregate(ReadRecorded(children, readStarts, handedOut));
+
+        Assert.HasCount(1, readStarts, "The sequence should be read only once, since each read repeats the projection!");
+        Assert.AreSequenceEqual(children.GetRange(0, 2), handedOut, "Nothing after the first unwatched child should be read!");
+    }
+
+    /// <summary>
+    /// Reading a sequence of unwatched children ends at the first child
+    /// </summary>
+    [TestMethod]
+    [TestCategory("AC2")]
+    public void WatchAggregatorUnwatchedSequenceStopsAtFirstChild()
+    {
+        var children = new List<WatchInfo>
+                       {
+                           new()
+                           {
+                               Watched = false
+                           },
+                           new()
+                           {
+                               Watched = false
+                           }
+                       };
+        var readStarts = new List<int>();
+        var handedOut = new List<WatchInfo>();
+
+        WatchAggregator.Aggregate(ReadRecorded(children, readStarts, handedOut));
+
+        Assert.HasCount(1, readStarts, "The sequence should be read only once, since each read repeats the projection!");
+        Assert.AreSequenceEqual(children.GetRange(0, 1), handedOut, "Nothing after the first unwatched child should be read!");
+    }
+
+    /// <summary>
+    /// Yields the children as a sequence which is not a collection and records how it is read
+    /// </summary>
+    /// <param name="children">Watch states to yield</param>
+    /// <param name="readStarts">Receives one entry for every read that starts</param>
+    /// <param name="handedOut">Receives every child handed out to the reader</param>
+    /// <returns>The recording sequence</returns>
+    private static IEnumerable<WatchInfo> ReadRecorded(List<WatchInfo> children, List<int> readStarts, List<WatchInfo> handedOut)
+    {
+        readStarts.Add(readStarts.Count);
+
+        foreach (var child in children)
+        {
+            handedOut.Add(child);
+
+            yield return child;
+        }
+    }
+
     #endregion // Methods
 }
