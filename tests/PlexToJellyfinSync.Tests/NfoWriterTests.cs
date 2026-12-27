@@ -1006,6 +1006,188 @@ public sealed class NfoWriterTests
     }
 
     /// <summary>
+    /// With the default strategy an existing <c>movie.nfo</c> receives the watch state and no NFO named after the video appears
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    public async Task NfoWriterExistingMovieNfoUpdatesIt()
+    {
+        var writer = CreateWriter(createMissing: true);
+        var moviePath = Path.Combine(_tempDirectory, "Heat (1995).mkv");
+        var movieNfoPath = Path.Combine(_tempDirectory, "movie.nfo");
+
+        await File.WriteAllTextAsync(movieNfoPath, "<movie><title>Custom Title</title><watched>false</watched><playcount>0</playcount></movie>", _testContext.CancellationToken);
+
+        var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+        var content = await File.ReadAllTextAsync(movieNfoPath, _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Updated, outcome, "An existing movie.nfo must be updated!");
+        Assert.Contains("<watched>true</watched>", content, "The watched flag must be written into movie.nfo!");
+        Assert.Contains("<playcount>1</playcount>", content, "The play count must be written into movie.nfo!");
+        Assert.IsFalse(File.Exists(Path.ChangeExtension(moviePath, ".nfo")), "No NFO named after the video may appear beside movie.nfo!");
+    }
+
+    /// <summary>
+    /// With the default strategy an existing <c>movie.nfo</c> that already holds the watch state is left as it is
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    public async Task NfoWriterUnchangedMovieNfoSkips()
+    {
+        var writer = CreateWriter(createMissing: true);
+        var moviePath = Path.Combine(_tempDirectory, "Heat (1995).mkv");
+        var movieNfoPath = Path.Combine(_tempDirectory, "movie.nfo");
+        const string originalContent = "<movie><title>Custom Title</title><watched>true</watched><playcount>1</playcount></movie>";
+
+        await File.WriteAllTextAsync(movieNfoPath, originalContent, _testContext.CancellationToken);
+
+        var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+        var content = await File.ReadAllTextAsync(movieNfoPath, _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Skipped, outcome, "An unchanged movie.nfo must be skipped!");
+        Assert.AreEqual(originalContent, content, "An unchanged movie.nfo must not be rewritten!");
+        Assert.IsFalse(File.Exists(Path.ChangeExtension(moviePath, ".nfo")), "No NFO named after the video may appear beside movie.nfo!");
+    }
+
+    /// <summary>
+    /// A <c>movie.nfo</c> that was found but is removed while the write waits for its turn fails the write with an
+    /// I/O error, and neither <c>movie.nfo</c> nor the NFO named after the video is created
+    /// </summary>
+    /// <param name="createMissing">Whether the writer creates missing NFOs</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    [TestCategory("AC3")]
+    [DataRow(true, DisplayName = "Creating missing NFOs")]
+    [DataRow(false, DisplayName = "Not creating missing NFOs")]
+    public async Task NfoWriterMovieNfoRemovedWhileWaitingThrows(bool createMissing)
+    {
+        var logger = new RecordingNfoWriterLogger();
+        var writer = CreateWriter(createMissing: createMissing, logger: logger);
+        var moviePath = Path.Combine(_tempDirectory, "Heat (1995).mkv");
+        var videoNfoPath = Path.ChangeExtension(moviePath, ".nfo");
+        var movieNfoPath = Path.Combine(_tempDirectory, "movie.nfo");
+        var waiting = new List<Task<NfoWriteOutcome>>();
+
+        await File.WriteAllTextAsync(movieNfoPath, "<movie><title>Custom Title</title></movie>", _testContext.CancellationToken);
+
+        // The first write logs while it holds the target lock, so the second one has found movie.nfo and waits
+        logger.OnEntry = _ =>
+                         {
+                             logger.OnEntry = null;
+                             waiting.Add(writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken));
+                             File.Delete(movieNfoPath);
+                         };
+
+        var first = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Updated, first, "The first write must update movie.nfo!");
+        Assert.HasCount(1, waiting, "The second write must have been started while the first one held its turn!");
+        await Assert.ThrowsAsync<IOException>(() => waiting[0].WaitAsync(_testContext.CancellationToken),
+                                              "A movie.nfo removed during the wait must fail the write with an I/O error!");
+        Assert.IsFalse(File.Exists(movieNfoPath), "The removed movie.nfo must not be created again!");
+        Assert.IsFalse(File.Exists(videoNfoPath), "No NFO named after the video may be created instead!");
+        Assert.IsFalse(File.Exists(movieNfoPath + ".tmp"), "No temp file of movie.nfo should be left behind!");
+        Assert.IsFalse(File.Exists(videoNfoPath + ".tmp"), "No temp file of the video NFO should be left behind!");
+    }
+
+    /// <summary>
+    /// Writes waiting for the same missing NFO decide during their turn whether it exists, so exactly one creates it
+    /// and the other one updates it
+    /// </summary>
+    /// <param name="videoFileName">File name of the video</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC2")]
+    [DataRow("Heat (1995).mkv", DisplayName = "Video named after the movie")]
+    [DataRow("movie.mkv", DisplayName = "Video named movie, so both candidates are movie.nfo")]
+    public async Task NfoWriterWaitingWritersToMissingNfoCreateItOnce(string videoFileName)
+    {
+        var logger = new RecordingNfoWriterLogger();
+        var writer = CreateWriter(createMissing: true, logger: logger);
+        var moviePath = Path.Combine(_tempDirectory, videoFileName);
+        var nfoPath = Path.ChangeExtension(moviePath, ".nfo");
+        var waiting = new List<Task<NfoWriteOutcome>>();
+
+        await File.WriteAllTextAsync(nfoPath, "<movie><title>Custom Title</title></movie>", _testContext.CancellationToken);
+
+        // The first write logs while it holds the target lock, so both further writes find no NFO and wait
+        logger.OnEntry = _ =>
+                         {
+                             logger.OnEntry = null;
+                             File.Delete(nfoPath);
+                             waiting.Add(writer.WriteAsync(CreateMovieWithPlayCount(2), moviePath, _testContext.CancellationToken));
+                             waiting.Add(writer.WriteAsync(CreateMovieWithPlayCount(3), moviePath, _testContext.CancellationToken));
+                         };
+
+        var first = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Updated, first, "The first write must update the existing NFO!");
+        Assert.HasCount(2, waiting, "Both further writes must have been started while the first one held its turn!");
+
+        var outcomes = await Task.WhenAll(waiting).WaitAsync(_testContext.CancellationToken);
+
+        Assert.ContainsSingle(outcome => outcome == NfoWriteOutcome.Created, outcomes, "Exactly one waiting write must create the missing NFO!");
+        Assert.ContainsSingle(outcome => outcome == NfoWriteOutcome.Updated, outcomes, "The other waiting write must update the created NFO!");
+        Assert.IsFalse(File.Exists(nfoPath + ".tmp"), "No temp file should be left behind!");
+    }
+
+    /// <summary>
+    /// A <c>movie.nfo</c> outside every mapped local root is refused with the warning naming it and stays unchanged
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC4")]
+    public async Task NfoWriterMovieNfoOutsideMappedRootIsSkipped()
+    {
+        var mappedRoot = Path.Combine(_tempDirectory, "media");
+
+        Directory.CreateDirectory(mappedRoot);
+
+        var logger = new RecordingNfoWriterLogger();
+        var writer = CreateWriter(createMissing: true, localRoot: mappedRoot, logger: logger);
+        var moviePath = Path.Combine(_tempDirectory, "Heat (1995).mkv");
+        var movieNfoPath = Path.Combine(_tempDirectory, "movie.nfo");
+        const string originalContent = "<movie><title>Custom Title</title></movie>";
+
+        await File.WriteAllTextAsync(movieNfoPath, originalContent, _testContext.CancellationToken);
+
+        var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+        var content = await File.ReadAllTextAsync(movieNfoPath, _testContext.CancellationToken);
+        var expectedMessage = $"Refusing to write NFO for {moviePath}: resolved target {Path.GetFullPath(movieNfoPath)} escapes every mapped local root";
+
+        Assert.AreEqual(NfoWriteOutcome.Skipped, outcome, "A movie.nfo outside every mapped local root must be refused!");
+        Assert.HasCount(1, logger.Entries, "Exactly one log entry is expected for a refused target!");
+        Assert.AreEqual(LogLevel.Warning, logger.Entries[0].Level, "The refusal must be a warning!");
+        Assert.AreEqual(expectedMessage, logger.Entries[0].Message, "The warning must name the refused movie.nfo!");
+        Assert.AreEqual(originalContent, content, "A movie.nfo outside the mapped root must stay unchanged!");
+    }
+
+    /// <summary>
+    /// A local path with <c>..</c> segments that stays under a mapped root updates the <c>movie.nfo</c> of the normalized folder
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC4")]
+    public async Task NfoWriterMovieNfoBehindParentSegmentsUpdatesIt()
+    {
+        var writer = CreateWriter(createMissing: true);
+        var moviePath = Path.Combine(_tempDirectory, "missing", "..", "Heat (1995).mkv");
+        var movieNfoPath = Path.Combine(_tempDirectory, "movie.nfo");
+
+        await File.WriteAllTextAsync(movieNfoPath, "<movie><title>Custom Title</title></movie>", _testContext.CancellationToken);
+
+        var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+        var content = await File.ReadAllTextAsync(movieNfoPath, _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Updated, outcome, "The movie.nfo of the normalized folder must be updated!");
+        Assert.Contains("<watched>true</watched>", content, "The watched flag must be written into movie.nfo!");
+        Assert.IsFalse(File.Exists(Path.Combine(_tempDirectory, "Heat (1995).nfo")), "No NFO named after the video may appear beside movie.nfo!");
+    }
+
+    /// <summary>
     /// Create a FIFO at a path with <c>mkfifo</c>
     /// </summary>
     /// <param name="path">Path of the FIFO</param>
@@ -1082,6 +1264,25 @@ public sealed class NfoWriterTests
                            {
                                Watched = true,
                                PlayCount = 1
+                           }
+               };
+    }
+
+    /// <summary>
+    /// Create a watched movie item with a given play count
+    /// </summary>
+    /// <param name="playCount">Play count of the item</param>
+    /// <returns>Watched movie item</returns>
+    private static MediaItem CreateMovieWithPlayCount(int playCount)
+    {
+        return new MediaItem
+               {
+                   Kind = MediaKind.Movie,
+                   Title = "Heat",
+                   Watch = new WatchInfo
+                           {
+                               Watched = true,
+                               PlayCount = playCount
                            }
                };
     }
