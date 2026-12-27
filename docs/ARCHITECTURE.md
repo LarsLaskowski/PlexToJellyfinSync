@@ -168,6 +168,9 @@ Plex path becomes a local path and what a write changes in an `.nfo` file is sta
      ([concurrent writers](areas/path-mapping-and-nfo.md#concurrent-writers)). The dictionary never evicts an
      entry — acceptable for a media library's item count, but worth remembering before repurposing this
      pattern for a workload with a much larger or unbounded key space.
+   - The default strategy's look for `movie.nfo`, which chooses the target, precedes the lock. Only its answer
+     "exists" is reused under it; otherwise the target's existence is checked while the lock is held
+     ([0037](decisions/0037-movie-nfo-existence-answer-is-reused.md)).
 7. **`StateStore`** (`src/PlexToJellyfinSync.Service/State/StateStore.cs`) persists the high-water mark.
    Reads and writes both go through a `SemaphoreSlim(1, 1)` gate so concurrent calls (there should only ever
    be one, from `Worker`, but the guard is cheap insurance) cannot interleave a read-modify-write, and a write

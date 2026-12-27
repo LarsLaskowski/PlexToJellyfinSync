@@ -16,6 +16,11 @@ internal sealed class RecordingNfoWriterLogger : ILogger<NfoWriter>
     /// </summary>
     public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
 
+    /// <summary>
+    /// Called with the message of each entry after it is recorded, on the thread that logs it
+    /// </summary>
+    public Action<string>? OnEntry { get; set; }
+
     #endregion // Properties
 
     #region ILogger
@@ -36,7 +41,10 @@ internal sealed class RecordingNfoWriterLogger : ILogger<NfoWriter>
     /// <inheritdoc/>
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
-        Entries.Add((logLevel, formatter(state, exception), exception));
+        var message = formatter(state, exception);
+
+        Entries.Add((logLevel, message, exception));
+        OnEntry?.Invoke(message);
     }
 
     #endregion // ILogger

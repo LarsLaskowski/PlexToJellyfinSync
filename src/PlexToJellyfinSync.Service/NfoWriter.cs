@@ -363,8 +363,8 @@ public sealed class NfoWriter : INfoWriter
     /// </summary>
     /// <param name="item">Media item</param>
     /// <param name="localPath">Local media file path or directory</param>
-    /// <returns>Target NFO file path</returns>
-    private string ResolveTargetPath(MediaItem item, string localPath)
+    /// <returns>Target NFO file path, and whether the file was found to exist; false means not checked or missing</returns>
+    private (string Path, bool KnownToExist) ResolveTargetPath(MediaItem item, string localPath)
     {
         switch (item.Kind)
         {
@@ -375,22 +375,22 @@ public sealed class NfoWriter : INfoWriter
 
             case MediaKind.Episode:
                 {
-                    return Path.ChangeExtension(localPath, ".nfo");
+                    return (Path.ChangeExtension(localPath, ".nfo"), false);
                 }
 
             case MediaKind.Season:
                 {
-                    return Path.Combine(localPath, "season.nfo");
+                    return (Path.Combine(localPath, "season.nfo"), false);
                 }
 
             case MediaKind.Series:
                 {
-                    return Path.Combine(localPath, "tvshow.nfo");
+                    return (Path.Combine(localPath, "tvshow.nfo"), false);
                 }
 
             default:
                 {
-                    return Path.ChangeExtension(localPath, ".nfo");
+                    return (Path.ChangeExtension(localPath, ".nfo"), false);
                 }
         }
     }
@@ -420,8 +420,8 @@ public sealed class NfoWriter : INfoWriter
     /// Resolve the NFO file path for a movie based on the configured strategy
     /// </summary>
     /// <param name="localPath">Local media file path</param>
-    /// <returns>Target NFO file path</returns>
-    private string ResolveMoviePath(string localPath)
+    /// <returns>Target NFO file path, and whether the file was found to exist; false means not checked or missing</returns>
+    private (string Path, bool KnownToExist) ResolveMoviePath(string localPath)
     {
         var directory = Path.GetDirectoryName(localPath) ?? string.Empty;
         var movieNfo = Path.Combine(directory, "movie.nfo");
@@ -431,22 +431,22 @@ public sealed class NfoWriter : INfoWriter
         {
             case MovieNfoFilenameStrategy.MovieNfo:
                 {
-                    return movieNfo;
+                    return (movieNfo, false);
                 }
 
             case MovieNfoFilenameStrategy.VideoFileName:
                 {
-                    return videoNfo;
+                    return (videoNfo, false);
                 }
 
             default:
                 {
                     if (File.Exists(movieNfo))
                     {
-                        return movieNfo;
+                        return (movieNfo, true);
                     }
 
-                    return videoNfo;
+                    return (videoNfo, false);
                 }
         }
     }
@@ -605,7 +605,9 @@ public sealed class NfoWriter : INfoWriter
     /// <inheritdoc/>
     public async Task<NfoWriteOutcome> WriteAsync(MediaItem item, string localPath, CancellationToken cancellationToken)
     {
-        var targetPath = Path.GetFullPath(ResolveTargetPath(item, localPath));
+        var (resolvedPath, knownToExist) = ResolveTargetPath(item, localPath);
+
+        var targetPath = Path.GetFullPath(resolvedPath);
 
         if (IsUnderMappedLocalRoot(targetPath) == false)
         {
@@ -620,7 +622,8 @@ public sealed class NfoWriter : INfoWriter
 
         try
         {
-            if (File.Exists(targetPath))
+            // Only "exists" is reused: the answer predates the lock, so a missing file may have been created by an earlier writer
+            if (knownToExist || File.Exists(targetPath))
             {
                 return await UpdateExistingAsync(item, targetPath, cancellationToken).ConfigureAwait(false);
             }
