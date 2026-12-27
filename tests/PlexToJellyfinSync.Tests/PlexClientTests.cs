@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
 using PlexToJellyfinSync.Core.Enums;
+using PlexToJellyfinSync.Core.Models;
 using PlexToJellyfinSync.Core.Options;
 using PlexToJellyfinSync.Service;
 
@@ -743,6 +744,7 @@ public sealed class PlexClientTests
     /// </summary>
     /// <returns>Returns a task representing the asynchronous operation</returns>
     [TestMethod]
+    [TestCategory("AC1")]
     public async Task PlexClientGetMediaItemSkipsNullGenreAndGuidElements()
     {
         using var handler = new StubHttpMessageHandler();
@@ -765,6 +767,26 @@ public sealed class PlexClientTests
         Assert.AreEqual("imdb", item.UniqueIds[0].Type, "The identifier type should be split off!");
         Assert.AreEqual("tt0113277", item.UniqueIds[0].Value, "The identifier value should be split off!");
         Assert.IsTrue(item.UniqueIds[0].IsDefault, "The only identifier should be the default one!");
+    }
+
+    /// <summary>
+    /// Reading an external id with a query part creates no string that holds the value including the query part
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC2")]
+    public async Task PlexClientGetMediaItemIdWithQueryCreatesNoIntermediateString()
+    {
+        const int fillerLength = 32768;
+
+        var filler = new string('a', fillerLength);
+
+        // The baseline id has no "://" and is dropped; a copy that still holds the query part costs about twice the filler's length in bytes
+        var baseline = await MeasureMediaItemReadAsync("x?lang=" + filler);
+        var measured = await MeasureMediaItemReadAsync("imdb://tt0113277?" + filler);
+
+        Assert.AreEqual("tt0113277", measured.Item?.UniqueIds.SingleOrDefault()?.Value, "The value should end before the query part!");
+        Assert.IsLessThan(fillerLength, measured.AllocatedBytes - baseline.AllocatedBytes, "No string holding the value with its query part should be created!");
     }
 
     /// <summary>
@@ -859,6 +881,7 @@ public sealed class PlexClientTests
     /// </summary>
     /// <returns>Returns a task representing the asynchronous operation</returns>
     [TestMethod]
+    [TestCategory("AC1")]
     public async Task PlexClientGetMediaItemMapsUniqueIds()
     {
         using var handler = new StubHttpMessageHandler();
@@ -877,7 +900,63 @@ public sealed class PlexClientTests
         Assert.AreEqual("tt0113277", item.UniqueIds[0].Value, "The query suffix should be stripped from the identifier!");
         Assert.IsTrue(item.UniqueIds[0].IsDefault, "The first identifier should be the default one!");
         Assert.AreEqual("tmdb", item.UniqueIds[1].Type, "The second identifier type should be split off!");
+        Assert.AreEqual("949", item.UniqueIds[1].Value, "An identifier without a query part should keep its whole value!");
         Assert.IsFalse(item.UniqueIds[1].IsDefault, "Only the first identifier should be the default one!");
+    }
+
+    /// <summary>
+    /// Identifiers without a type are dropped and the first one that is kept is the default
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    public async Task PlexClientGetMediaItemDroppedIdFirstMakesFirstKeptIdDefault()
+    {
+        var item = await ReadMovieAsync(""", "Guid": [ { "id": "broken" }, { "id": "://949" }, { "id": "tmdb://949" } ]""");
+
+        Assert.HasCount(1, item.UniqueIds, "Identifiers without a separator or without a type should be dropped!");
+        Assert.AreEqual("tmdb", item.UniqueIds[0].Type, "The identifier type should be split off!");
+        Assert.AreEqual("949", item.UniqueIds[0].Value, "The identifier value should be split off!");
+        Assert.IsTrue(item.UniqueIds[0].IsDefault, "The first kept identifier should be the default one!");
+    }
+
+    /// <summary>
+    /// An identifier is split at its first scheme separator and the value ends at the first query marker behind it
+    /// </summary>
+    /// <param name="id">External identifier delivered by Plex</param>
+    /// <param name="expectedType">Expected identifier type</param>
+    /// <param name="expectedValue">Expected identifier value</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    [DataRow("imdb://", "imdb", "")]
+    [DataRow("imdb://?lang=en", "imdb", "")]
+    [DataRow("a?b://c://d?e?f", "a?b", "c://d")]
+    public async Task PlexClientGetMediaItemSplitsIdAtFirstSeparators(string id, string expectedType, string expectedValue)
+    {
+        var item = await ReadMovieAsync($$""", "Guid": [ { "id": "{{id}}" } ]""");
+
+        Assert.HasCount(1, item.UniqueIds, "An identifier with a type should be kept!");
+        Assert.AreEqual(expectedType, item.UniqueIds[0].Type, "The type should end at the first scheme separator!");
+        Assert.AreEqual(expectedValue, item.UniqueIds[0].Value, "The value should end at the first query marker behind the separator!");
+        Assert.IsTrue(item.UniqueIds[0].IsDefault, "The only identifier should be the default one!");
+    }
+
+    /// <summary>
+    /// A missing or empty identifier list and an element without identifier give no identifiers
+    /// </summary>
+    /// <param name="guidProperty">JSON of the identifier list property, with its leading comma</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    [DataRow("")]
+    [DataRow(""", "Guid": []""")]
+    [DataRow(""", "Guid": [ { } ]""")]
+    public async Task PlexClientGetMediaItemWithoutUsableIdsHasNoUniqueIds(string guidProperty)
+    {
+        var item = await ReadMovieAsync(guidProperty);
+
+        Assert.IsEmpty(item.UniqueIds, "No identifier should be mapped without a usable external id!");
     }
 
     /// <summary>
@@ -2051,6 +2130,61 @@ public sealed class PlexClientTests
     private static PlexClient CreateClient(HttpClient httpClient, PlexOptions? options = null, ILogger<PlexClient>? logger = null)
     {
         return new PlexClient(new FakeHttpClientFactory(httpClient), logger ?? NullLogger<PlexClient>.Instance, Options.Create(options ?? new PlexOptions()));
+    }
+
+    /// <summary>
+    /// Read a movie that carries the given additional properties
+    /// </summary>
+    /// <param name="additionalProperties">JSON of further properties of the movie, each with its leading comma</param>
+    /// <returns>The mapped movie</returns>
+    private async Task<MediaItem> ReadMovieAsync(string additionalProperties)
+    {
+        using var handler = new StubHttpMessageHandler();
+
+        handler.Responses["/library/metadata/12345"] = $$"""{ "MediaContainer": { "Metadata": [ { "ratingKey": "12345", "type": "movie"{{additionalProperties}} } ] } }""";
+
+        using var httpClient = CreateHttpClient(handler);
+
+        var client = CreateClient(httpClient);
+
+        var item = await client.GetMediaItemAsync("12345", _testContext.CancellationToken);
+
+        Assert.IsNotNull(item, "The movie should have been mapped!");
+
+        return item;
+    }
+
+    /// <summary>
+    /// Read a movie with one external id several times and measure the smallest number of bytes a read allocates
+    /// </summary>
+    /// <param name="id">External id of the movie, usable inside a JSON string</param>
+    /// <returns>The smallest number of allocated bytes and the item of the last read</returns>
+    private async Task<(long AllocatedBytes, MediaItem? Item)> MeasureMediaItemReadAsync(string id)
+    {
+        using var handler = new StubHttpMessageHandler();
+
+        handler.Responses["/library/metadata/12345"] = $$"""{ "MediaContainer": { "Metadata": [ { "ratingKey": "12345", "type": "movie", "Guid": [ { "id": "{{id}}" } ] } ] } }""";
+
+        using var httpClient = CreateHttpClient(handler);
+
+        var client = CreateClient(httpClient);
+        var minimum = long.MaxValue;
+        MediaItem? item = null;
+
+        // The first read of a process allocates far more, so only the smallest of several reads counts
+        for (var run = 0; run < 10; run++)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var task = client.GetMediaItemAsync("12345", _testContext.CancellationToken);
+            var after = GC.GetAllocatedBytesForCurrentThread();
+
+            Assert.IsTrue(task.IsCompleted, "The stubbed read should complete on this thread, else the allocation counter misses a part of it!");
+
+            minimum = Math.Min(minimum, after - before);
+            item = await task;
+        }
+
+        return (minimum, item);
     }
 
     #endregion // Methods
