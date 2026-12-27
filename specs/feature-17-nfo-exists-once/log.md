@@ -21,3 +21,6 @@ are quoted in full.
 | 2026-12-27 09:00 | 8 Review | Reviewer | VERDICT: BLOCKING 0 \| NON-BLOCKING 2 on aff35fdf00dfcbfa18e87c9281dd2ede445d5278 — title of 0037 (record and index) and its Related decisions entry overstate 'not checked again'; both verbatim (opus/medium · 71,762 tokens · 10 tool uses · 31 s · 8 in · 3,697 out · 108,813 cache read · 64,906 cache write · 210,132 weighted) |
 | 2026-12-27 09:00 | 8 Verbatim fix | Orchestrator | verbatim: [NON-BLOCKING, verbatim] docs/decisions/0037-movie-nfo-existence-answer-is-reused.md:1 (with its index row); [NON-BLOCKING, verbatim] docs/areas/path-mapping-and-nfo.md:207; commit 9b6c38a |
 | 2026-12-27 09:00 | 7 Gate stamp | Orchestrator | PASS on 9b6c38a9cf4c096a353986260d9946ecba22eaf2 (tier standard, verbatim): Format check pass; decision-check.py pass; scope-check.py pass |
+| 2026-12-27 09:00 | 7 Gate stamp | Orchestrator | PASS on 3141cf824550897a21af7f5b5676f40a6275ae4f (tier standard, verbatim): Format check pass; decision-check.py pass; scope-check.py pass |
+| 2026-12-27 09:00 | 9 PR approval | Orchestrator | approved by checklist |
+| 2026-12-27 09:00 | 10 Triage skipped | Orchestrator | no follow-up issues |
