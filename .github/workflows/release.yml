@@ -91,6 +91,9 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          # The default for a public repository, set explicitly: the attestation is the image's machine-readable
+          # record of its base image digests (docs/areas/configuration.md, Container).
+          provenance: mode=max
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 

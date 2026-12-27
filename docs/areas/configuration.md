@@ -89,7 +89,17 @@ The shipped `appsettings.json` also holds the web host's standard settings `Logg
   as one.
 - **Base image:** the image is built on `mcr.microsoft.com/dotnet/aspnet:<major>.0-alpine`, pinned by digest; its
   `org.opencontainers.image.base.name` label names that image and tag. It carries no
-  `org.opencontainers.image.base.digest` label: the digest of a release is the one in the `Dockerfile` at its tag.
+  `org.opencontainers.image.base.digest` label: the digest of a release is recorded in its provenance and in the
+  `Dockerfile` at its tag.
+- **Provenance:** a release image carries one SLSA v1 provenance attestation per platform. Its resolved dependencies
+  list the runtime and the build base image with their digests; the attestation is not signed. This prints them
+  (for the other platform, `linux/arm64`):
+
+  ```bash
+  docker buildx imagetools inspect networlddev/plextojellyfinsync:latest \
+    --format '{{json (index .Provenance "linux/amd64").SLSA.buildDefinition.resolvedDependencies}}'
+  ```
+
 - Implemented in the `Dockerfile` and `.github/workflows/release.yml`.
 
 ## Limits and errors
