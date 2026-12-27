@@ -1188,6 +1188,65 @@ public sealed class NfoWriterTests
     }
 
     /// <summary>
+    /// Every item kind other than a movie gets the NFO file of its kind
+    /// </summary>
+    /// <param name="kind">Kind of the item</param>
+    /// <param name="relativeLocalPath">Local path of the item below the temporary directory, empty for the directory itself</param>
+    /// <param name="expectedFileName">File name of the NFO that must be created</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [DataRow(MediaKind.Episode, "Heat S01E01.mkv", "Heat S01E01.nfo", DisplayName = "Episode")]
+    [DataRow(MediaKind.Season, "", "season.nfo", DisplayName = "Season")]
+    [DataRow(MediaKind.Series, "", "tvshow.nfo", DisplayName = "Series")]
+    [DataRow(MediaKind.Unknown, "Heat (1995).mkv", "Heat (1995).nfo", DisplayName = "Unknown kind")]
+    public async Task NfoWriterNonMovieKindCreatesItsNfo(MediaKind kind, string relativeLocalPath, string expectedFileName)
+    {
+        var writer = CreateWriter(createMissing: true);
+        var item = new MediaItem
+                   {
+                       Kind = kind,
+                       Title = "Heat",
+                       Watch = new WatchInfo
+                               {
+                                   Watched = true,
+                                   PlayCount = 1
+                               }
+                   };
+
+        var outcome = await writer.WriteAsync(item, Path.Combine(_tempDirectory, relativeLocalPath), _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Created, outcome, "The missing NFO must be created!");
+        Assert.AreSequenceEqual([Path.Combine(_tempDirectory, expectedFileName)], Directory.GetFiles(_tempDirectory), "Only the NFO of the item kind may be created!");
+    }
+
+    /// <summary>
+    /// A fixed movie file name strategy creates its own NFO and leaves the NFO of the other strategy as it is
+    /// </summary>
+    /// <param name="strategy">Movie file name strategy</param>
+    /// <param name="expectedFileName">File name of the NFO that must be created</param>
+    /// <param name="otherFileName">File name of an existing NFO that must stay unchanged</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [DataRow(MovieNfoFilenameStrategy.MovieNfo, "movie.nfo", "Heat (1995).nfo", DisplayName = "Always movie.nfo")]
+    [DataRow(MovieNfoFilenameStrategy.VideoFileName, "Heat (1995).nfo", "movie.nfo", DisplayName = "Always the video file name")]
+    public async Task NfoWriterFixedMovieStrategyCreatesItsNfo(MovieNfoFilenameStrategy strategy, string expectedFileName, string otherFileName)
+    {
+        var writer = CreateWriter(createMissing: true, strategy: strategy);
+        var moviePath = Path.Combine(_tempDirectory, "Heat (1995).mkv");
+        var otherNfoPath = Path.Combine(_tempDirectory, otherFileName);
+        const string originalContent = "<movie><title>Custom Title</title></movie>";
+
+        await File.WriteAllTextAsync(otherNfoPath, originalContent, _testContext.CancellationToken);
+
+        var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+        var otherContent = await File.ReadAllTextAsync(otherNfoPath, _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Created, outcome, "The NFO of the strategy must be created!");
+        Assert.IsTrue(File.Exists(Path.Combine(_tempDirectory, expectedFileName)), "The NFO named by the strategy is missing!");
+        Assert.AreEqual(originalContent, otherContent, "The NFO the strategy does not name must stay unchanged!");
+    }
+
+    /// <summary>
     /// Create a FIFO at a path with <c>mkfifo</c>
     /// </summary>
     /// <param name="path">Path of the FIFO</param>
@@ -1349,12 +1408,18 @@ public sealed class NfoWriterTests
     /// <param name="dateTimeFormat">Optional custom date/time format used for the "lastplayed" element</param>
     /// <param name="localRoot">Local root the writer accepts targets under; defaults to the test's temp directory</param>
     /// <param name="logger">Optional logger of the writer; defaults to a null logger</param>
+    /// <param name="strategy">Movie file name strategy; defaults to the one of the options</param>
     /// <returns>NFO writer</returns>
-    private NfoWriter CreateWriter(bool createMissing, string? dateTimeFormat = null, string? localRoot = null, ILogger<NfoWriter>? logger = null)
+    private NfoWriter CreateWriter(bool createMissing,
+                                   string? dateTimeFormat = null,
+                                   string? localRoot = null,
+                                   ILogger<NfoWriter>? logger = null,
+                                   MovieNfoFilenameStrategy strategy = MovieNfoFilenameStrategy.PreferExistingMovieNfo)
     {
         var nfoOptions = Options.Create(new NfoOptions
                                         {
-                                            DateTimeFormat = dateTimeFormat ?? new NfoOptions().DateTimeFormat
+                                            DateTimeFormat = dateTimeFormat ?? new NfoOptions().DateTimeFormat,
+                                            MovieFilenameStrategy = strategy
                                         });
         var syncOptions = Options.Create(new SyncOptions
                                          {
