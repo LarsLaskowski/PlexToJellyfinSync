@@ -1,6 +1,6 @@
 # 0037: An existing `movie.nfo` found while choosing the target goes straight to the update
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-27
 - **Area:** Path mapping and NFO
 - **Source:** Issue #17
