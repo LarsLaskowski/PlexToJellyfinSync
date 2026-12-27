@@ -1,0 +1,66 @@
+# Spec: Check an existing `movie.nfo` only once per write
+
+Source: Issue #17
+Status: Draft
+
+## Problem
+
+With the default `Nfo:MovieFilenameStrategy` (`PreferExistingMovieNfo`), every write of a movie whose folder holds a
+`movie.nfo` asks the file system twice whether that same file exists: once to choose the target, once to decide between
+update and creation. On a network share each question can be a round trip, repeated for every such movie in every full
+reconcile, even when nothing changes. The gain has not been measured.
+
+No other case repeats a check: without a `movie.nfo` the two checks concern two different files, and the other
+strategies, episodes, seasons and series check their target once.
+
+## Scenarios
+
+- S1: Given the default strategy and an existing `movie.nfo`, when the movie is written, then `movie.nfo` is updated or
+  left unchanged as today, after one existence check instead of two.
+- S2: Given the default strategy and no `movie.nfo`, when the movie is written, then `<video>.nfo` is updated, created
+  or skipped as today.
+
+## Errors and edge cases
+
+- E1: Several writers reach the same missing `<video>.nfo` at once: the first creates it, the later ones update it. An
+  "is missing" answer obtained before a writer's turn is never reused.
+- E2: Another program removes `movie.nfo` between the check and the read: the item fails with the usual per-item error,
+  nothing is created, and its next write chooses the target anew. Today this happens only in the short moment after the
+  second check; now also while the writer waits for its turn.
+- E3: Another program creates `movie.nfo` after the check: this write uses `<video>.nfo`, as today.
+- E4: The target lies outside every mapped local root: refused with the same warning, nothing read or written, whether
+  or not a `movie.nfo` exists there.
+- E5: The local path contains `..` segments: the existence answer is about the normalized path that is then written,
+  never about another file.
+
+## Non-functional requirements
+
+- N1: No new setting, log line or dependency; targets, file content, outcomes and counters stay as they are, E2 aside.
+
+## Acceptance criteria
+
+- AC1: With the default strategy, a write of a movie with an existing `movie.nfo` makes one existence check on it
+  before reading it, and updates or skips it as before (S1, N1).
+- AC2: With the default strategy and no `movie.nfo`, `<video>.nfo` is the target, and whether it exists is decided
+  during the writer's turn: of concurrent writes to a missing file exactly one reports "created" (S2, E1, E3).
+- AC3: When `movie.nfo` was found but is gone when it is read, the write fails with an error and creates neither
+  `movie.nfo` nor `<video>.nfo` (E2).
+- AC4: A target outside every mapped root is refused with today's warning also when a `movie.nfo` exists there, and the
+  path checked for existence is the normalized path that is written (E4, E5).
+
+## Out of scope
+
+- The file type check before the open (decision 0036) and the check that preserves the file mode when a changed file is
+  saved: they answer other questions.
+- Any other reduction of file system calls, such as caching across items or runs.
+
+## Open questions
+
+- May the answer be reused although it was obtained before the writer's turn? Answered: only "exists". The application
+  never deletes an NFO file and replaces it by a rename, so only another program can make that answer stale (E2), and
+  coordination with other programs is already excluded (*Concurrent writers* in the area document).
+
+## Area documents
+
+- `docs/areas/path-mapping-and-nfo.md`: *Targets* says when `movie.nfo` is looked for; *Limits and errors* gets the
+  outcome of E2.
