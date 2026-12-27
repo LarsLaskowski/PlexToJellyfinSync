@@ -59,7 +59,7 @@ tools; operators rely on it to know which part of the media volume the applicati
 
 | Item | Target |
 | ---- | ------ |
-| Movie, `Nfo:MovieFilenameStrategy` = `PreferExistingMovieNfo` (default) | `movie.nfo` in the video's folder when that file exists at the time of the write, else the video's name with the extension `.nfo` |
+| Movie, `Nfo:MovieFilenameStrategy` = `PreferExistingMovieNfo` (default) | `movie.nfo` in the video's folder when that file exists at the start of the write, before the writer's turn (see *Concurrent writers*), else the video's name with the extension `.nfo` |
 | Movie, `VideoFileName` | the video's name with the extension `.nfo` |
 | Movie, `MovieNfo` | `movie.nfo` in the video's folder |
 | Episode | the video's name with the extension `.nfo` |
@@ -137,6 +137,10 @@ tools; operators rely on it to know which part of the media volume the applicati
 - Writes to one target are serialized within the application: the read, the comparison and the replace of one
   writer finish before the next writer to the same normalized target path (compared case-sensitively) starts.
   Writes to different targets may run in parallel.
+- The default strategy's look for `movie.nfo`, which chooses the target, happens before the writer's turn; when it
+  finds the file, the writer updates it without asking again which of update and creation applies. In every other
+  case, a `movie.nfo` it did not find included, whether the target exists is decided during the turn, so a writer sees
+  a file that an earlier writer created.
 - There is no coordination with other processes: a tool that edits the same file at the same moment, or a
   second instance of the application on the same volume, can have its change overwritten or overwrite this one.
 - The application keeps one lock per distinct target path written since it started; the number grows with the
@@ -161,6 +165,12 @@ tools; operators rely on it to know which part of the media volume the applicati
   `Could not read the file type of '<target>': <system error message>`; a host that refuses the file-type call
   fails every update of an existing NFO with that message. An entry replaced between the check and the open is
   not caught.
+- A `movie.nfo` that the default strategy found and another program removes before it is read fails the item,
+  whatever `Sync:CreateMissingNfo` is; neither `movie.nfo` nor `<video>.nfo` is created. On Linux the message is
+  `Could not read the file type of '<target>': <system error message>` as above, or the error of opening the file
+  when it is removed after that check; on other systems it is the error of opening the file. The item is written at
+  its next write, which for an item of a history run is normally the next full reconcile (see
+  [*Incremental history run*](sync-pipeline.md#incremental-history-run)).
 - An existing file larger than 1,048,576 bytes (counted on the bytes as stored, byte-order mark included, before
   decoding), or a target that never reaches its end (on systems other than Linux, for example a symbolic link to
   `/dev/zero`; on Linux such a target is skipped earlier, see above), is skipped and
@@ -194,6 +204,9 @@ tools; operators rely on it to know which part of the media volume the applicati
   read only up to a fixed byte bound; a larger one is skipped with a warning.
 - [`decisions/0036-non-regular-nfo-target-is-skipped.md`](../decisions/0036-non-regular-nfo-target-is-skipped.md) —
   an existing target that is not a regular file is skipped before it is opened (Linux).
+- [`decisions/0037-movie-nfo-existence-answer-is-reused.md`](../decisions/0037-movie-nfo-existence-answer-is-reused.md) —
+  a `movie.nfo` found while choosing the target is updated without a second existence check; a missing target is
+  decided under its lock.
 
 ## Not here
 
