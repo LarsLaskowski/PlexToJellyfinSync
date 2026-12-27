@@ -205,7 +205,7 @@ tools; operators rely on it to know which part of the media volume the applicati
 - [`decisions/0036-non-regular-nfo-target-is-skipped.md`](../decisions/0036-non-regular-nfo-target-is-skipped.md) —
   an existing target that is not a regular file is skipped before it is opened (Linux).
 - [`decisions/0037-movie-nfo-existence-answer-is-reused.md`](../decisions/0037-movie-nfo-existence-answer-is-reused.md) —
-  a `movie.nfo` found while choosing the target is updated without a second existence check; a missing target is
+  a `movie.nfo` found while choosing the target goes straight to the update; whether any other target exists is
   decided under its lock.
 
 ## Not here

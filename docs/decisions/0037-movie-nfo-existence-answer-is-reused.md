@@ -1,4 +1,4 @@
-# 0037: An existing `movie.nfo` found while choosing the target is not checked again
+# 0037: An existing `movie.nfo` found while choosing the target goes straight to the update
 
 - **Status:** Proposed
 - **Date:** 2026-12-27
