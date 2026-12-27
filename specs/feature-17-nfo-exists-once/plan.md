@@ -145,3 +145,23 @@ behavior).
 ## Out of scope / follow-ups
 
 As in the spec; no follow-up issue.
+
+## Challenge notes
+
+The plan holds up: no major objection, one minor one. I checked it by reading and tracing the code. I built nothing and ran no tests.
+
+**Checked and confirmed** (`/home/user/PlexToJellyfinSync/src/PlexToJellyfinSync.Service/NfoWriter.cs`)
+- **Root cause:** line 444 checks `movie.nfo`, and line 623 checks the same path again under the lock. No other target is checked twice before the update/create choice. `PreserveFileMode` (line 322) asks a different question and is rightly out of scope.
+- **Reusing only "exists" is needed:** the path is resolved before `GetTargetLock`. For `movie.<ext>`, `movieNfo` and `videoNfo` are the same path, so reusing "missing" would let two waiting writers both create it.
+- **The application never makes "exists" stale:** it deletes only `<target>.tmp` and replaces the target by rename.
+- **The main test works:** `WatchStateUpdated` is logged after the rename and inside the lock, and nothing is awaited in `WriteAsync` before `WaitAsync`. The second write therefore picks `movie.nfo` and queues before the callback deletes it. On today's code the two data rows end as Created and Skipped, so both fail first, as the plan says.
+- **Exception type:** `IsRegularFile` throws `IOException`, and `FileStream` throws types derived from it. `Assert.ThrowsAsync<IOException>` accepts both.
+- **History mark:** `docs/areas/sync-pipeline.md` line 54 confirms that the mark advances past a failed item.
+- **Scope, tier and documents:** `INfoWriter` stays unchanged. `standard` fits, because the root check keeps its place and no guard changes. I found no further document that says when `movie.nfo` is looked for.
+
+**Objections**
+
+1. **minor** - *Tests per criterion*, "Create once": the plan says "reusing 'missing' makes both report created". By my trace that holds only for the `movie.mkv` row.
+   - **Evidence:** in the `Heat (1995).mkv` row there is no `movie.nfo`, so a build that reuses "missing" sends the first write to creation too, although `Heat (1995).nfo` exists. It logs `Created NFO ...`, not `Updated watch state in ...`, so the callback never fires and the two waiting writes never start.
+   - **Instruction for the Tester:** in `NfoWriterWaitingWritersToMissingNfoCreateItOnce`, first assert that the first write reports updated and that the callback started both writes. Only then await them and assert their outcomes. A wrong build then fails on a clear assertion instead of a null task.
+   - **Why minor:** the test design and the criterion stay as they are; only the assertion order and the stated reason for that row are affected.
