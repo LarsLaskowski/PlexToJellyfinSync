@@ -146,3 +146,31 @@ replace, kept file mode and the handling of a failed write stay as they are.
 
 - `state.json` itself being a FIFO or device: `ReadAsync` checks only `File.Exists` and then reads the file, so the read
   can block the same way. A separate defect on the read path (the NFO counterpart is record 0036): follow-up issue.
+
+## Challenge notes
+
+The plan for issue #355 holds up. I have one minor objection and no major ones.
+
+**What I checked**
+
+I built a scratch copy of the head, outside the repository, and ran a throwaway probe test there with the entry at `state.json.tmp`. Each case ran with and without an existing `state.json`.
+
+- **Unfixed code:** all three symptoms reproduce.
+  - A FIFO blocks the write.
+  - A link, including a dangling one, ends up installed as `state.json`.
+  - A leftover file with mode 0600 passes that mode on to the created file.
+- **With the planned change** (`File.Delete`, then `FileMode.CreateNew`):
+  - The FIFO, link, dangling link and leftover file cases pass, and nothing is left at the temporary path.
+  - The existing `StateStore*` and `NfoWriterTemp*` tests pass too (66 of 66, probe included).
+- **AC4:** a directory at the temporary path throws exactly `UnauthorizedAccessException` before and after the change, and the directory survives. AC4 therefore only pins behavior that already holds, as the plan says.
+- **Scope:** `StateStore.cs:88` is the only `FileMode.Create` left under `src/`, so no sibling write path is missed.
+- **Follow-up:** `ReadAsync` checks only `File.Exists` before `File.ReadAllBytesAsync`, as the plan's out-of-scope item says. It is a separate read-path defect, so a follow-up issue is right. I confirmed this by reading, not by running it.
+
+I did not re-check facts 7 (record 0038 unreleased) and 8 (analyzer baseline), or the test result quoted from pull request #356.
+
+**Objections**
+
+1. **minor: `.squad/project.md`, *Security areas*, "State on disk" becomes incomplete.**
+   - **Evidence:** the plan sets tier `security` because the change "adds a guard that confines where a write lands". The area line names only "the high-water-mark file against corruption and misreading". The plan lists `.squad/project.md` under "Swept without a hit". `.squad/routing.md` (*Scope of a product PR*) says a product PR updates that file when the change makes it untrue, and that the Reviewer treats a stale entry there like stale documentation.
+   - **Instruction for the Dev:** in that line, replace "the high-water-mark file against corruption and misreading" with "the high-water-mark file against corruption, misreading and a write redirected through its temporary path". Leave the rest of the line as it is.
+   - **Why minor:** it is a one-line documentation edit that changes no code, test or acceptance criterion.
