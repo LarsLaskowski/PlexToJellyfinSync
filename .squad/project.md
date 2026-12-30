@@ -38,8 +38,8 @@ states its rules; no limits, patterns or sequences.
 - **Logging of external data** — log lines against secrets and personal data: `InMemoryLogStore`,
   `InMemoryLogProvider`, `InMemoryLogger` in `src/PlexToJellyfinSync.Service/Logging/` —
   [Dashboard and auth](../docs/areas/dashboard-and-auth.md#live-log-buffer-and-secret-masking)
-- **State on disk** — the high-water-mark file against corruption and misreading: `StateStore`, `SyncStateFile`,
-  `SchemaVersionProbe` — [Sync pipeline](../docs/areas/sync-pipeline.md#state-file)
+- **State on disk** — the high-water-mark file against corruption, misreading and a write redirected through its
+  temporary path: `StateStore`, `SyncStateFile`, `SchemaVersionProbe` — [Sync pipeline](../docs/areas/sync-pipeline.md#state-file)
 
 ## Guarantees
 

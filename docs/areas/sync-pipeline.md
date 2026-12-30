@@ -166,10 +166,14 @@ the `.nfo` files and what a failure costs; the dashboard and `/health` rely on t
   exponent such as `1.0` or `1e0`, a boolean, an object, a number outside the 32-bit range — makes the file one
   that cannot be parsed.
 - The file is replaced atomically: the new content is written to `state.json.tmp` in the same directory and
-  then moved over `state.json`, keeping the existing file's Unix file mode. A failed write — creating or serializing the
-  temporary file, copying the file mode or the move — deletes the temporary file when possible and leaves
-  `state.json` unchanged.
-- Reads and writes of the file are serialized within the process.
+  then moved over `state.json`, keeping the existing file's Unix file mode. An existing entry at `state.json.tmp`
+  (a leftover file, a FIFO, a symbolic link) is removed, never opened, and what a link points to is not touched;
+  the file is then created only if nothing is there. A directory of that name is not removed and fails the write.
+  A failed write — removing that entry, creating or serializing the temporary file, copying the file mode or the
+  move — deletes the temporary file when possible and leaves `state.json` unchanged.
+- Reads and writes of the file are serialized within the process. There is no coordination with a second instance
+  on the same directory: it can remove the first one's temporary file, so an unfinished file can become
+  `state.json`.
 - A missing file, a file holding JSON `null`, or a file of a supported version without a mark (or with a
   `null` one) means "no mark"; nothing is logged and the file is not moved.
 - A file that cannot be parsed is moved to `state.json.corrupt` (replacing an earlier one) when that move
@@ -272,6 +276,8 @@ The application keeps one in-memory status, reset when the process starts. Its v
   — Plex keys are checked against an allow-list before they reach a request path.
 - [`decisions/0027-state-file-schema-version.md`](../decisions/0027-state-file-schema-version.md) — the state
   file records its schema version; a file of an unknown version is set aside, not guessed at.
+- [`decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md`](../decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md)
+  — an existing entry at a temporary path, the state file's included, is removed, never opened.
 
 The rules above are implemented in `src/PlexToJellyfinSync/Worker.cs` and, under
 `src/PlexToJellyfinSync.Service/`, in `SyncOrchestrator.cs`, `LibraryReconciler.cs`, `SeriesAggregateWriter.cs`,

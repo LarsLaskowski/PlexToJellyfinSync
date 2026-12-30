@@ -199,10 +199,12 @@ public sealed class StateStoreTests
     }
 
     /// <summary>
-    /// A write that fails partway through must not leave the existing state file truncated
+    /// A write that fails because of a directory at the temp path removes neither the directory nor the
+    /// persisted value
     /// </summary>
     /// <returns>Returns a task representing the asynchronous operation</returns>
     [TestMethod]
+    [TestCategory("AC4")]
     [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
     [UnsupportedOSPlatform("windows")]
     public async Task StateStoreSetHighWaterMarkAsyncWriteFailurePreservesExistingFile()
@@ -213,11 +215,119 @@ public sealed class StateStoreTests
         Directory.CreateDirectory(GetStateFilePath() + ".tmp");
 
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => store.SetHighWaterMarkAsync(_mark.AddHours(3), CancellationToken.None),
-                                                                     "Opening a temp path that is a directory should surface the original failure!");
+                                                                     "Removing a directory at the temp path should fail and surface the original failure!");
 
         var mark = await store.GetHighWaterMarkAsync(CancellationToken.None);
 
         Assert.AreEqual(_mark, mark, "A write that fails partway through must not lose the previously persisted value!");
+        Assert.IsTrue(Directory.Exists(GetStateFilePath() + ".tmp"), "A directory at the temp path must not be removed!");
+    }
+
+    /// <summary>
+    /// A FIFO at the temp path is not opened (which would block until a reader appears) but replaced
+    /// </summary>
+    /// <param name="stateFileExists">Whether the state file exists before the write</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    [OSCondition(OperatingSystems.Linux)]
+    [DataRow(true, DisplayName = "Existing state file")]
+    [DataRow(false, DisplayName = "Missing state file")]
+    public async Task StateStoreTempPathFifoIsReplaced(bool stateFileExists)
+    {
+        var store = CreateStore();
+        var tempPath = GetStateFilePath() + ".tmp";
+        var newMark = _mark.AddHours(3);
+
+        await PrepareStateDirectoryAsync(store, stateFileExists);
+        UnixSpecialFile.CreateFifo(tempPath);
+
+        var write = Task.Run(() => store.SetHighWaterMarkAsync(newMark, CancellationToken.None), CancellationToken.None);
+
+        await UnixSpecialFile.WaitWithHangGuardAsync(write, tempPath, FileAccess.Read, "The write blocked on the FIFO at the temp path instead of replacing it!", _testContext.CancellationToken);
+
+        Assert.AreEqual("regular file", UnixSpecialFile.ReadFileType(GetStateFilePath()), "The state file must be a regular file, not the FIFO!");
+        await AssertWrittenWithoutLeftoverAsync(newMark);
+    }
+
+    /// <summary>
+    /// A symbolic link at the temp path is replaced: the file it points to keeps its content, and the state
+    /// file does not become the link
+    /// </summary>
+    /// <param name="stateFileExists">Whether the state file exists before the write</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC2")]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    [DataRow(true, DisplayName = "Existing state file")]
+    [DataRow(false, DisplayName = "Missing state file")]
+    public async Task StateStoreTempPathSymbolicLinkIsReplaced(bool stateFileExists)
+    {
+        var store = CreateStore();
+        var linkedPath = Path.Combine(_tempDirectory, "linked.txt");
+        var newMark = _mark.AddHours(3);
+        const string linkedContent = "Content of the linked file";
+
+        await PrepareStateDirectoryAsync(store, stateFileExists);
+        await File.WriteAllTextAsync(linkedPath, linkedContent, _testContext.CancellationToken);
+        File.CreateSymbolicLink(GetStateFilePath() + ".tmp", linkedPath);
+
+        await store.SetHighWaterMarkAsync(newMark, _testContext.CancellationToken);
+
+        var contentAfterWrite = await File.ReadAllTextAsync(linkedPath, _testContext.CancellationToken);
+
+        Assert.AreEqual(linkedContent, contentAfterWrite, "The file the link points to must keep its content!");
+        await AssertWrittenWithoutLeftoverAsync(newMark);
+    }
+
+    /// <summary>
+    /// A dangling symbolic link at the temp path is replaced, and the file it points to is not created
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC2")]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    public async Task StateStoreTempPathDanglingLinkIsReplaced()
+    {
+        var store = CreateStore();
+        var linkedPath = Path.Combine(_tempDirectory, "missing.txt");
+
+        await PrepareStateDirectoryAsync(store, stateFileExists: false);
+        File.CreateSymbolicLink(GetStateFilePath() + ".tmp", linkedPath);
+
+        await store.SetHighWaterMarkAsync(_mark, _testContext.CancellationToken);
+
+        Assert.IsFalse(File.Exists(linkedPath), "The file a dangling link points to must not be created!");
+        await AssertWrittenWithoutLeftoverAsync(_mark);
+    }
+
+    /// <summary>
+    /// A leftover regular file at the temp path passes neither its content nor its file mode to a created
+    /// state file
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC3")]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    [UnsupportedOSPlatform("windows")]
+    public async Task StateStoreTempPathLeftoverFileIsReplaced()
+    {
+        var store = CreateStore();
+        var tempPath = GetStateFilePath() + ".tmp";
+        var referencePath = Path.Combine(_tempDirectory, "reference.txt");
+
+        await PrepareStateDirectoryAsync(store, stateFileExists: false);
+        await File.WriteAllTextAsync(referencePath, "Reference", _testContext.CancellationToken);
+        await File.WriteAllTextAsync(tempPath, new string('#', 4096), _testContext.CancellationToken);
+        File.SetUnixFileMode(tempPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        await store.SetHighWaterMarkAsync(_mark, _testContext.CancellationToken);
+
+        var content = await File.ReadAllTextAsync(GetStateFilePath(), _testContext.CancellationToken);
+
+        Assert.DoesNotContain("#", content, "The created state file must hold nothing of the leftover!");
+        Assert.AreEqual(File.GetUnixFileMode(referencePath), File.GetUnixFileMode(GetStateFilePath()), "The created state file must have the mode of a newly created file, not the leftover's!");
+        await AssertWrittenWithoutLeftoverAsync(_mark);
     }
 
     /// <summary>
@@ -1125,6 +1235,35 @@ public sealed class StateStoreTests
         var parsed = DateTimeOffset.Parse(properties[1].Value.GetString()!, CultureInfo.InvariantCulture);
 
         Assert.AreEqual(expectedMark.UtcTicks, parsed.UtcTicks, "The written time should parse back to the tick!");
+    }
+
+    /// <summary>
+    /// Create the state directory and, if the case needs an existing state file, persist <see cref="_mark"/>
+    /// </summary>
+    /// <param name="store">State store under test</param>
+    /// <param name="stateFileExists">Whether the state file has to exist</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    private async Task PrepareStateDirectoryAsync(StateStore store, bool stateFileExists)
+    {
+        Directory.CreateDirectory(_tempDirectory);
+
+        if (stateFileExists)
+        {
+            await store.SetHighWaterMarkAsync(_mark, _testContext.CancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Assert that the state file is no symbolic link, holds the given mark and that nothing, not even a
+    /// dangling link, is left at its temp path
+    /// </summary>
+    /// <param name="expectedMark">Expected mark</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    private async Task AssertWrittenWithoutLeftoverAsync(DateTimeOffset expectedMark)
+    {
+        Assert.IsNull(new FileInfo(GetStateFilePath()).LinkTarget, "The state file must not be a symbolic link!");
+        await AssertVersionOneFileAsync(expectedMark);
+        Assert.IsEmpty(Directory.GetFileSystemEntries(_tempDirectory, "state.json.tmp"), "Nothing may be left at the temp path!");
     }
 
     /// <summary>

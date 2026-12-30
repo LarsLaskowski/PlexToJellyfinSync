@@ -103,5 +103,5 @@ once in the [area document](../areas/README.md) of the record's area, and the re
 | [0035](0035-image-built-on-pull-requests-that-change-its-base.md) | Pull requests that change the image's base build and start it in a path-filtered workflow | Accepted | 2026-11-11 |
 | [0036](0036-non-regular-nfo-target-is-skipped.md) | An existing NFO target that is not a regular file is skipped before it is opened | Accepted | 2026-11-28 |
 | [0037](0037-movie-nfo-existence-answer-is-reused.md) | An existing `movie.nfo` found while choosing the target goes straight to the update | Accepted | 2026-12-27 |
-| [0038](0038-entry-at-the-nfo-temporary-path-is-removed.md) | An existing entry at the NFO temporary path is removed, never opened | Accepted | 2026-12-30 |
+| [0038](0038-entry-at-the-nfo-temporary-path-is-removed.md) | An existing entry at a temporary path is removed, never opened | Accepted | 2026-12-30 |
 <!-- project:end index -->
