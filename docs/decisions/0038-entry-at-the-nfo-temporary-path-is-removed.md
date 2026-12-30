@@ -1,6 +1,6 @@
 # 0038: An existing entry at the NFO temporary path is removed, never opened
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-30
 - **Area:** Path mapping and NFO
 - **Source:** Issue #325
