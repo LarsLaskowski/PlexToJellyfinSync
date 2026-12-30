@@ -471,31 +471,9 @@ public sealed class NfoWriterTests
 
         CreateFifo(nfoPath);
 
-        var item = CreateWatchedMovie();
-        var write = Task.Run(() => writer.WriteAsync(item, moviePath, CancellationToken.None), CancellationToken.None);
+        var outcome = await WriteWithHangGuardAsync(writer, moviePath, nfoPath, FileAccess.Write, "The write blocked on the FIFO instead of skipping it!");
 
-        // Hang guard: on a regression the write blocks in the open of the FIFO and never returns, so the wait is
-        // bounded; the limit is no assertion of a duration
-        var timedOut = false;
-
-        try
-        {
-            await write.WaitAsync(TimeSpan.FromSeconds(8), _testContext.CancellationToken);
-        }
-        catch (TimeoutException)
-        {
-            timedOut = true;
-
-            // Opening the FIFO for writing releases the blocked open of the read
-            await using var releaser = new FileStream(nfoPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
-        }
-
-        if (timedOut)
-        {
-            Assert.Fail("The write blocked on the FIFO instead of skipping it!");
-        }
-
-        Assert.AreEqual(NfoWriteOutcome.Skipped, await write, "A FIFO target must be skipped!");
+        Assert.AreEqual(NfoWriteOutcome.Skipped, outcome, "A FIFO target must be skipped!");
         Assert.AreEqual("fifo", ReadFileType(nfoPath), "The target entry must still be a FIFO!");
         Assert.IsFalse(File.Exists(nfoPath + ".tmp"), "No temp file should be left behind for a FIFO target!");
         AssertNonRegularWarning(logger, nfoPath);
@@ -767,6 +745,7 @@ public sealed class NfoWriterTests
     /// </summary>
     /// <returns>Returns a task representing the asynchronous operation</returns>
     [TestMethod]
+    [TestCategory("AC4")]
     [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
     [UnsupportedOSPlatform("windows")]
     public async Task NfoWriterTempFileCleanupFailureSurfacesOriginalError()
@@ -791,11 +770,127 @@ public sealed class NfoWriterTests
                    };
 
         await Assert.ThrowsExactlyAsync<UnauthorizedAccessException>(() => writer.WriteAsync(item, moviePath, CancellationToken.None),
-                                                                     "Opening a temp path that is a directory should surface the original failure!");
+                                                                     "A temp path that is a directory should surface the original failure!");
 
         var content = await File.ReadAllTextAsync(nfoPath, CancellationToken.None);
 
         Assert.AreEqual(originalContent, content, "A blocked temp write must not touch the existing NFO!");
+        Assert.IsTrue(Directory.Exists(nfoPath + ".tmp"), "A directory at the temp path must not be removed!");
+    }
+
+    /// <summary>
+    /// A FIFO at the temp path is not opened (which would block until a reader appears) but replaced, and the
+    /// write finishes with its normal outcome
+    /// </summary>
+    /// <param name="targetExists">Whether the target NFO exists before the write</param>
+    /// <param name="expectedOutcome">Outcome the write must have</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    [OSCondition(OperatingSystems.Linux)]
+    [DataRow(true, NfoWriteOutcome.Updated, DisplayName = "Update")]
+    [DataRow(false, NfoWriteOutcome.Created, DisplayName = "Creation")]
+    public async Task NfoWriterTempPathFifoIsReplaced(bool targetExists, NfoWriteOutcome expectedOutcome)
+    {
+        var writer = CreateWriter(createMissing: true);
+        var moviePath = Path.Combine(_tempDirectory, "Heat (1995).mkv");
+        var nfoPath = Path.ChangeExtension(moviePath, ".nfo");
+
+        await PrepareTargetAsync(nfoPath, targetExists);
+        CreateFifo(nfoPath + ".tmp");
+
+        var outcome = await WriteWithHangGuardAsync(writer, moviePath, nfoPath + ".tmp", FileAccess.Read, "The write blocked on the FIFO at the temp path instead of replacing it!");
+
+        Assert.AreEqual(expectedOutcome, outcome, "A FIFO at the temp path must not change the outcome of the write!");
+        Assert.AreEqual("regular file", ReadFileType(nfoPath), "The target must be a regular file, not the FIFO!");
+        await AssertWrittenWithoutLeftoverAsync(nfoPath);
+    }
+
+    /// <summary>
+    /// A symbolic link at the temp path is replaced: the file it points to, outside the mapped root, keeps its
+    /// content, and the target does not become the link
+    /// </summary>
+    /// <param name="targetExists">Whether the target NFO exists before the write</param>
+    /// <param name="expectedOutcome">Outcome the write must have</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC2")]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    [DataRow(true, NfoWriteOutcome.Updated, DisplayName = "Update")]
+    [DataRow(false, NfoWriteOutcome.Created, DisplayName = "Creation")]
+    public async Task NfoWriterTempPathSymbolicLinkIsReplaced(bool targetExists, NfoWriteOutcome expectedOutcome)
+    {
+        var mappedRoot = Path.Combine(_tempDirectory, "media");
+        var writer = CreateWriter(createMissing: true, localRoot: mappedRoot);
+        var moviePath = Path.Combine(mappedRoot, "Heat (1995).mkv");
+        var nfoPath = Path.ChangeExtension(moviePath, ".nfo");
+        var linkedPath = Path.Combine(_tempDirectory, "outside.txt");
+        const string linkedContent = "Content outside the mapped root";
+
+        Directory.CreateDirectory(mappedRoot);
+        await PrepareTargetAsync(nfoPath, targetExists);
+        await File.WriteAllTextAsync(linkedPath, linkedContent, _testContext.CancellationToken);
+        File.CreateSymbolicLink(nfoPath + ".tmp", linkedPath);
+
+        var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+        var contentAfterWrite = await File.ReadAllTextAsync(linkedPath, _testContext.CancellationToken);
+
+        Assert.AreEqual(expectedOutcome, outcome, "A link at the temp path must not change the outcome of the write!");
+        Assert.AreEqual(linkedContent, contentAfterWrite, "The file the link points to must keep its content!");
+        await AssertWrittenWithoutLeftoverAsync(nfoPath);
+    }
+
+    /// <summary>
+    /// A dangling symbolic link at the temp path is replaced, and the file it points to is not created
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC2")]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    public async Task NfoWriterTempPathDanglingLinkIsReplaced()
+    {
+        var mappedRoot = Path.Combine(_tempDirectory, "media");
+        var writer = CreateWriter(createMissing: true, localRoot: mappedRoot);
+        var moviePath = Path.Combine(mappedRoot, "Heat (1995).mkv");
+        var nfoPath = Path.ChangeExtension(moviePath, ".nfo");
+        var linkedPath = Path.Combine(_tempDirectory, "missing.txt");
+
+        Directory.CreateDirectory(mappedRoot);
+        File.CreateSymbolicLink(nfoPath + ".tmp", linkedPath);
+
+        var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Created, outcome, "A dangling link at the temp path must not change the outcome of the write!");
+        Assert.IsFalse(File.Exists(linkedPath), "The file a dangling link points to must not be created!");
+        await AssertWrittenWithoutLeftoverAsync(nfoPath);
+    }
+
+    /// <summary>
+    /// A leftover regular file at the temp path passes neither its content nor its file mode to a created NFO
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC3")]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    [UnsupportedOSPlatform("windows")]
+    public async Task NfoWriterTempPathLeftoverFileIsReplaced()
+    {
+        var writer = CreateWriter(createMissing: true);
+        var moviePath = Path.Combine(_tempDirectory, "Heat (1995).mkv");
+        var nfoPath = Path.ChangeExtension(moviePath, ".nfo");
+        var referencePath = Path.Combine(_tempDirectory, "reference.txt");
+
+        await File.WriteAllTextAsync(referencePath, "Reference", _testContext.CancellationToken);
+        await File.WriteAllTextAsync(nfoPath + ".tmp", new string('#', 4096), _testContext.CancellationToken);
+        File.SetUnixFileMode(nfoPath + ".tmp", UnixFileMode.UserRead | UnixFileMode.UserWrite);
+
+        var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, _testContext.CancellationToken);
+        var content = await File.ReadAllTextAsync(nfoPath, _testContext.CancellationToken);
+
+        Assert.AreEqual(NfoWriteOutcome.Created, outcome, "A leftover temp file must not change the outcome of the write!");
+        Assert.DoesNotContain("#", content, "The created NFO must hold nothing of the leftover!");
+        Assert.AreEqual(File.GetUnixFileMode(referencePath), File.GetUnixFileMode(nfoPath), "The created NFO must have the mode of a newly created file, not the leftover's!");
+        await AssertWrittenWithoutLeftoverAsync(nfoPath);
     }
 
     /// <summary>
@@ -1399,6 +1494,70 @@ public sealed class NfoWriterTests
         var text = xml + new string(' ', paddingLength);
 
         return [.. encoding.GetPreamble(), .. encoding.GetBytes(text)];
+    }
+
+    /// <summary>
+    /// Write a watched movie whose write opens a FIFO on a regression, and fail instead of hanging: the open
+    /// blocks and never returns, so the wait is bounded; the limit is no assertion of a duration
+    /// </summary>
+    /// <param name="writer">Writer under test</param>
+    /// <param name="moviePath">Local path of the movie</param>
+    /// <param name="fifoPath">Path of the FIFO the write must not open</param>
+    /// <param name="releaseAccess">Access that releases the blocked open, the opposite of the one the write asks for</param>
+    /// <param name="blockedMessage">Message of the failure when the write blocks</param>
+    /// <returns>Returns the outcome of the write</returns>
+    private async Task<NfoWriteOutcome> WriteWithHangGuardAsync(NfoWriter writer, string moviePath, string fifoPath, FileAccess releaseAccess, string blockedMessage)
+    {
+        var hangLimit = TimeSpan.FromSeconds(8);
+        var write = Task.Run(() => writer.WriteAsync(CreateWatchedMovie(), moviePath, CancellationToken.None), CancellationToken.None);
+
+        try
+        {
+            return await write.WaitAsync(hangLimit, _testContext.CancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            // Opening the other end of the FIFO releases the blocked open
+            var releaser = new FileStream(fifoPath, FileMode.Open, releaseAccess, FileShare.ReadWrite);
+
+            await releaser.DisposeAsync();
+
+            // The released write ends before the cleanup removes its directory; its result does not matter any more
+            await ((Task)write).WaitAsync(hangLimit, _testContext.CancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        throw new AssertFailedException(blockedMessage);
+    }
+
+    /// <summary>
+    /// Create an unwatched NFO at the target path if the case needs an existing one
+    /// </summary>
+    /// <param name="nfoPath">Target path</param>
+    /// <param name="targetExists">Whether the target has to exist</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    private async Task PrepareTargetAsync(string nfoPath, bool targetExists)
+    {
+        if (targetExists)
+        {
+            await File.WriteAllTextAsync(nfoPath, "<movie><title>Heat</title><watched>false</watched><playcount>0</playcount></movie>", _testContext.CancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Assert that the target is no symbolic link, holds the watch state of <see cref="CreateWatchedMovie"/> and
+    /// that nothing is left at its temp path
+    /// </summary>
+    /// <param name="nfoPath">Target path</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    private async Task AssertWrittenWithoutLeftoverAsync(string nfoPath)
+    {
+        var content = await File.ReadAllTextAsync(nfoPath, _testContext.CancellationToken);
+        var movie = XDocument.Parse(content).Root;
+
+        Assert.IsNull(new FileInfo(nfoPath).LinkTarget, "The target must not be a symbolic link!");
+        Assert.AreEqual("true", movie?.Element("watched")?.Value, "The target must hold the new watched flag!");
+        Assert.AreEqual("1", movie?.Element("playcount")?.Value, "The target must hold the new play count!");
+        Assert.IsFalse(File.Exists(nfoPath + ".tmp"), "Nothing may be left at the temp path!");
     }
 
     /// <summary>
