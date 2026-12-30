@@ -250,7 +250,8 @@ branching within one test.
 - **Hang guard.** A test whose regression would block a thread for good (the open of a FIFO) runs the call in
   `Task.Run`, bounds the wait with `WaitAsync` and a generous real-time limit, releases what blocks (opens the
   FIFO's other end: for writing when the call reads, for reading when it writes) and fails on the timeout; the limit
-  only keeps the run from hanging and is never the assertion of a duration.
+  only keeps the run from hanging and is never the assertion of a duration. The shared helper is
+  `UnixSpecialFile`: `CreateFifo` places the FIFO, `WaitWithHangGuardAsync` waits for the started call.
 
 ## Testing the DI registration
 

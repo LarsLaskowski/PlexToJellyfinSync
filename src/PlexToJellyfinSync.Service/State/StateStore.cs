@@ -77,7 +77,7 @@ public sealed class StateStore : IStateStore, IDisposable
     }
 
     /// <summary>
-    /// Write the state to the temp file
+    /// Write the state to the temp file, after removing any entry already at its path
     /// </summary>
     /// <param name="tempPath">Temp file path</param>
     /// <param name="state">State to write</param>
@@ -85,7 +85,11 @@ public sealed class StateStore : IStateStore, IDisposable
     /// <returns>Task</returns>
     private static async Task WriteTempFileAsync(string tempPath, SyncStateFile state, CancellationToken cancellationToken)
     {
-        var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        // An existing entry is removed, never opened: a FIFO would block and a link would redirect the write.
+        // CreateNew refuses one that appears between the two calls.
+        File.Delete(tempPath);
+
+        var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
 
         await using (stream.ConfigureAwait(false))
         {
