@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -469,12 +468,12 @@ public sealed class NfoWriterTests
         var moviePath = Path.Combine(_tempDirectory, "Heat (1995).mkv");
         var nfoPath = Path.ChangeExtension(moviePath, ".nfo");
 
-        CreateFifo(nfoPath);
+        UnixSpecialFile.CreateFifo(nfoPath);
 
         var outcome = await WriteWithHangGuardAsync(writer, moviePath, nfoPath, FileAccess.Write, "The write blocked on the FIFO instead of skipping it!");
 
         Assert.AreEqual(NfoWriteOutcome.Skipped, outcome, "A FIFO target must be skipped!");
-        Assert.AreEqual("fifo", ReadFileType(nfoPath), "The target entry must still be a FIFO!");
+        Assert.AreEqual("fifo", UnixSpecialFile.ReadFileType(nfoPath), "The target entry must still be a FIFO!");
         Assert.IsFalse(File.Exists(nfoPath + ".tmp"), "No temp file should be left behind for a FIFO target!");
         AssertNonRegularWarning(logger, nfoPath);
     }
@@ -500,7 +499,7 @@ public sealed class NfoWriterTests
         var outcome = await writer.WriteAsync(CreateWatchedMovie(), moviePath, CancellationToken.None);
 
         Assert.AreEqual(NfoWriteOutcome.Skipped, outcome, "A socket target must be skipped!");
-        Assert.AreEqual("socket", ReadFileType(nfoPath), "The target entry must still be a socket!");
+        Assert.AreEqual("socket", UnixSpecialFile.ReadFileType(nfoPath), "The target entry must still be a socket!");
         Assert.IsFalse(File.Exists(nfoPath + ".tmp"), "No temp file should be left behind for a socket target!");
         AssertNonRegularWarning(logger, nfoPath);
     }
@@ -797,12 +796,12 @@ public sealed class NfoWriterTests
         var nfoPath = Path.ChangeExtension(moviePath, ".nfo");
 
         await PrepareTargetAsync(nfoPath, targetExists);
-        CreateFifo(nfoPath + ".tmp");
+        UnixSpecialFile.CreateFifo(nfoPath + ".tmp");
 
         var outcome = await WriteWithHangGuardAsync(writer, moviePath, nfoPath + ".tmp", FileAccess.Read, "The write blocked on the FIFO at the temp path instead of replacing it!");
 
         Assert.AreEqual(expectedOutcome, outcome, "A FIFO at the temp path must not change the outcome of the write!");
-        Assert.AreEqual("regular file", ReadFileType(nfoPath), "The target must be a regular file, not the FIFO!");
+        Assert.AreEqual("regular file", UnixSpecialFile.ReadFileType(nfoPath), "The target must be a regular file, not the FIFO!");
         await AssertWrittenWithoutLeftoverAsync(nfoPath);
     }
 
@@ -1342,55 +1341,6 @@ public sealed class NfoWriterTests
     }
 
     /// <summary>
-    /// Create a FIFO at a path with <c>mkfifo</c>
-    /// </summary>
-    /// <param name="path">Path of the FIFO</param>
-    private static void CreateFifo(string path)
-    {
-        var startInfo = new ProcessStartInfo("/usr/bin/mkfifo")
-                        {
-                            UseShellExecute = false
-                        };
-
-        startInfo.ArgumentList.Add(path);
-
-        using var process = Process.Start(startInfo);
-
-        Assert.IsNotNull(process, "mkfifo must start!");
-        process.WaitForExit();
-        Assert.AreEqual(0, process.ExitCode, "mkfifo must create the FIFO!");
-    }
-
-    /// <summary>
-    /// Read the file type of a path with <c>stat</c>, independent of the code under test
-    /// </summary>
-    /// <param name="path">Path to inspect</param>
-    /// <returns>Returns the file type name, such as "fifo" or "socket"</returns>
-    private static string ReadFileType(string path)
-    {
-        var startInfo = new ProcessStartInfo("/usr/bin/stat")
-                        {
-                            UseShellExecute = false,
-                            RedirectStandardOutput = true
-                        };
-
-        startInfo.ArgumentList.Add("-c");
-        startInfo.ArgumentList.Add("%F");
-        startInfo.ArgumentList.Add(path);
-
-        using var process = Process.Start(startInfo);
-
-        Assert.IsNotNull(process, "stat must start!");
-
-        var output = process.StandardOutput.ReadToEnd().Trim();
-
-        process.WaitForExit();
-        Assert.AreEqual(0, process.ExitCode, "stat must read the file type!");
-
-        return output;
-    }
-
-    /// <summary>
     /// Assert the single non-regular warning for a target
     /// </summary>
     /// <param name="logger">Recording logger</param>
@@ -1497,8 +1447,7 @@ public sealed class NfoWriterTests
     }
 
     /// <summary>
-    /// Write a watched movie whose write opens a FIFO on a regression, and fail instead of hanging: the open
-    /// blocks and never returns, so the wait is bounded; the limit is no assertion of a duration
+    /// Write a watched movie whose write opens a FIFO on a regression, and fail instead of hanging
     /// </summary>
     /// <param name="writer">Writer under test</param>
     /// <param name="moviePath">Local path of the movie</param>
@@ -1508,25 +1457,11 @@ public sealed class NfoWriterTests
     /// <returns>Returns the outcome of the write</returns>
     private async Task<NfoWriteOutcome> WriteWithHangGuardAsync(NfoWriter writer, string moviePath, string fifoPath, FileAccess releaseAccess, string blockedMessage)
     {
-        var hangLimit = TimeSpan.FromSeconds(8);
         var write = Task.Run(() => writer.WriteAsync(CreateWatchedMovie(), moviePath, CancellationToken.None), CancellationToken.None);
 
-        try
-        {
-            return await write.WaitAsync(hangLimit, _testContext.CancellationToken);
-        }
-        catch (TimeoutException)
-        {
-            // Opening the other end of the FIFO releases the blocked open
-            var releaser = new FileStream(fifoPath, FileMode.Open, releaseAccess, FileShare.ReadWrite);
+        await UnixSpecialFile.WaitWithHangGuardAsync(write, fifoPath, releaseAccess, blockedMessage, _testContext.CancellationToken);
 
-            await releaser.DisposeAsync();
-
-            // The released write ends before the cleanup removes its directory; its result does not matter any more
-            await ((Task)write).WaitAsync(hangLimit, _testContext.CancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        }
-
-        throw new AssertFailedException(blockedMessage);
+        return await write;
     }
 
     /// <summary>
