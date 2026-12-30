@@ -50,4 +50,5 @@ skipped with a warning before it is opened; a failure to read the type fails the
   that possible needs write access to the media folders, which already allows worse.
 - On Windows and other Unix systems the check is not made; only the Linux container is protected.
 - The service project allows unsafe code for the generated interop; the project's own sources hold none.
-- The temporary file `<target>.tmp` is still opened without such a check (follow-up issue).
+- The check covers the target only; an entry at the temporary path `<target>.tmp` is removed instead
+  ([0038](0038-entry-at-the-nfo-temporary-path-is-removed.md)).
