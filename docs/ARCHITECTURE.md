@@ -150,7 +150,9 @@ Plex path becomes a local path and what a write changes in an `.nfo` file is sta
    ([0032](decisions/0032-existing-nfo-size-bound.md)) by a reader that prohibits DTDs and resolves nothing
    ([0031](decisions/0031-nfo-with-a-dtd-is-refused.md)), with `SetChild` comparing each value first, builds a new
    file in `BuildDocument`, skips an existing target that is not a regular file before opening it
-   ([0036](decisions/0036-non-regular-nfo-target-is-skipped.md)), and saves every write to a sibling temporary file that replaces the target with
+   ([0036](decisions/0036-non-regular-nfo-target-is-skipped.md)), and saves every write to a sibling temporary file,
+   newly created after any existing entry at its path is removed
+   ([0038](decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md)), that replaces the target with
    `File.Move(overwrite: true)`. The rules are stated in [Path mapping and NFO](areas/path-mapping-and-nfo.md):
    [root containment](areas/path-mapping-and-nfo.md#root-containment),
    [targets](areas/path-mapping-and-nfo.md#targets),
@@ -174,8 +176,8 @@ Plex path becomes a local path and what a write changes in an `.nfo` file is sta
 7. **`StateStore`** (`src/PlexToJellyfinSync.Service/State/StateStore.cs`) persists the high-water mark.
    Reads and writes both go through a `SemaphoreSlim(1, 1)` gate so concurrent calls (there should only ever
    be one, from `Worker`, but the guard is cheap insurance) cannot interleave a read-modify-write, and a write
-   replaces the file through a temporary sibling and `File.Move(overwrite: true)` the same way `NfoWriter`
-   does. The file, its atomic replace and the handling of a missing, unreadable or unsupported file are stated under
+   replaces the file through a temporary sibling and `File.Move(overwrite: true)`. The file, its atomic replace and the
+   handling of a missing, unreadable or unsupported file are stated under
    [*State file*](areas/sync-pipeline.md#state-file).
 8. **`SyncStatusService`** (`src/PlexToJellyfinSync.Service/SyncStatusService.cs`) holds one
    mutable `SyncStatusViewData` behind a `Lock`, exposes immutable snapshots via `GetSnapshot()`,

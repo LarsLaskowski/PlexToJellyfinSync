@@ -123,9 +123,11 @@ tools; operators rely on it to know which part of the media volume the applicati
 
 ### Atomic replace
 
-- Every write, update or creation, is first serialized to the sibling file `<target>.tmp` (an existing file of
-  that name is overwritten) and then moved over the target in one rename, so a reader sees either the old or
-  the new file, never a partial one.
+- Every write, update or creation, is first serialized to the sibling file `<target>.tmp` and then moved over the
+  target in one rename, so a reader sees either the old or the new file, never a partial one. An existing entry
+  of that name (a leftover file, a FIFO, a symbolic link) is removed, never opened, and what a link points to is
+  not touched; the file is then created only if nothing is there. A directory of that name is not removed and
+  fails the item.
 - On a Unix file system the new file takes the file mode of the file it replaces; a newly created file gets the
   default mode of the application's user. Owner and group of a replaced file are not carried over: the rename
   installs a new file created by the application's user.
@@ -143,6 +145,7 @@ tools; operators rely on it to know which part of the media volume the applicati
   a file that an earlier writer created.
 - There is no coordination with other processes: a tool that edits the same file at the same moment, or a
   second instance of the application on the same volume, can have its change overwritten or overwrite this one.
+  A second instance can also remove the temporary file of the first, so an unfinished file can become the target.
 - The application keeps one lock per distinct target path written since it started; the number grows with the
   number of items in the libraries and is released only on restart.
 
@@ -179,11 +182,12 @@ tools; operators rely on it to know which part of the media volume the applicati
   and the same item is tried again on its next write. A file of exactly 1,048,576 bytes is updated as usual.
 - A file without a byte-order mark that is not UTF-8 (for example ISO-8859-1) is decoded as UTF-8: each invalid
   byte sequence becomes U+FFFD, and the file is written back as UTF-8 when one of the three values changes.
-- A failure to read, create a folder, write the temporary file or replace the target (a read-only volume, a
-  missing permission, a full disk) leaves the target unchanged and is reported as an error of that item; it
-  does not stop the run ([Sync pipeline](sync-pipeline.md)). A failure of the save — creating or serializing the
-  temporary file, copying the file mode or the rename — deletes the temporary file when possible; one that
-  cannot be deleted stays next to the target and is overwritten by the next write to that target.
+- A failure to read, create a folder, remove an existing entry at the temporary path, write the temporary file or
+  replace the target (a read-only volume, a missing permission, a full disk) leaves the target unchanged and is
+  reported as an error of that item; it does not stop the run ([Sync pipeline](sync-pipeline.md)). A failure of
+  the save — removing that entry, creating or serializing the temporary file, copying the file mode or the
+  rename — deletes the temporary file when possible; one that cannot be deleted stays next to the target and is
+  removed by the next write to that target.
 - The log lines of this area name the Plex path and the local target path in full. The malformed-file warning
   carries the XML parser's message, which can quote a name or character from the file and its line and
   position; no line carries the file's content beyond that. The oversized-file warning and the warning for a target that is not a regular file name the target path in
@@ -207,6 +211,8 @@ tools; operators rely on it to know which part of the media volume the applicati
 - [`decisions/0037-movie-nfo-existence-answer-is-reused.md`](../decisions/0037-movie-nfo-existence-answer-is-reused.md) —
   a `movie.nfo` found while choosing the target goes straight to the update; whether any other target exists is
   decided under its lock.
+- [`decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md`](../decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md) —
+  an existing entry at the temporary path is removed, never opened, and the temporary file is created exclusively.
 
 ## Not here
 

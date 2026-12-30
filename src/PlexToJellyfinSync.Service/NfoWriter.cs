@@ -288,7 +288,7 @@ public sealed class NfoWriter : INfoWriter
     }
 
     /// <summary>
-    /// Serialize an NFO document to the temp file
+    /// Serialize an NFO document to the temp file, after removing any entry already at its path
     /// </summary>
     /// <param name="document">Document to serialize</param>
     /// <param name="tempPath">Temp file path</param>
@@ -297,7 +297,11 @@ public sealed class NfoWriter : INfoWriter
     /// <returns>Task</returns>
     private static async Task WriteTempFileAsync(XDocument document, string tempPath, XmlWriterSettings settings, CancellationToken cancellationToken)
     {
-        var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        // An existing entry is removed, never opened: a FIFO would block and a link would redirect the write.
+        // CreateNew refuses one that appears between the two calls.
+        File.Delete(tempPath);
+
+        var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
 
         await using (stream.ConfigureAwait(false))
         {
