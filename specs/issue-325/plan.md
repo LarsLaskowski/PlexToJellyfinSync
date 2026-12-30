@@ -147,3 +147,41 @@ fields" and the per-item error isolation are untouched.
 
 `StateStore.WriteTempFileAsync` opens `state.json.tmp` with `FileMode.Create` in the same way. It lies in the
 application's own `/config` volume and in another area, so it becomes a linked issue.
+
+## Challenge notes
+
+Challenge of /home/user/PlexToJellyfinSync/specs/issue-325/plan.md (mode plan)
+
+The plan holds up: need, approach, tier `security` and scope are right. There are three minor objections and nothing that needs a re-plan.
+
+**What I checked**
+- Read in `src/PlexToJellyfinSync.Service/NfoWriter.cs`:
+  - `WriteTempFileAsync` (line 298) is called only from `SaveAsync` (line 276), inside its `try`. A failed delete therefore surfaces as the item's error, as the plan says.
+  - `PreserveFileMode` returns early when no target exists (line 322), which confirms fact 8.
+- Probed on the installed SDK 11.0.101, on Linux:
+  - `File.Delete` on a directory throws `UnauthorizedAccessException`.
+  - `File.Delete` on a symbolic link to a directory succeeds.
+  - `FileMode.CreateNew` on a dangling link throws `IOException` ("already exists").
+- The sibling with the same defect, `StateStore` line 88, is named as a follow-up issue. That is acceptable, because the issue names only the NFO path.
+
+**Minor objections**
+
+1. **minor (Lead or Dev): the two-instances consequence in record 0038 understates what is lost.**
+   - *Evidence:* today's open uses `FileShare.None`, which .NET enforces on Linux with an advisory lock. In the probe, a second `FileMode.Create` while the first stream was open failed with `IOException` "being used by another process". `File.Delete` followed by `CreateNew` in the same situation succeeded.
+   - *Effect, from reading `SaveAsync`:* today, an overlap during the first instance's writing makes the second instance fail. Its cleanup then deletes the first one's temporary file, so the first one's replace fails too and the target stays intact. An unfinished file could be installed only in the short gap between closing the file and the rename. After the change, an overlap at any point of the writing can do it.
+   - *Why minor:* the area document already declares such a setup uncoordinated, so the approach stands, but the trade-off should be recorded correctly.
+   - *Instruction:* in `docs/decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md`, replace "They could already disturb each other before; such a setup stays uncoordinated." with "Before, the exclusive open refused a second writer while the first was still writing, so this could happen only between closing the file and the rename; now it can happen during the whole write. Such a setup stays uncoordinated."
+
+2. **minor (Dev): `docs/ARCHITECTURE.md` item 7 does become untrue, although the plan lists it as "checked and left".**
+   - *Evidence:* lines 176-178 say `StateStore` "replaces the file through a temporary sibling and `File.Move(overwrite: true)` the same way `NfoWriter` does". After this change `NfoWriter` removes the existing entry and creates the file exclusively, while `StateStore` still opens with `FileMode.Create`.
+   - *Why minor:* it is one phrase of documentation.
+   - *Instruction:* drop "the same way `NfoWriter` does" from item 7, or add that `StateStore` still overwrites an existing entry at its temporary path.
+
+3. **minor (Tester): `File.Exists` does not prove "a regular file and no link" for AC1 and AC2.**
+   - *Evidence:* in the probe `File.Exists` returned `true` for a dangling link. It is also true for a link to a file, and the unfixed code leaves exactly such a link as the target (plan fact 4). The existing helper `ReadFileType` (`tests/PlexToJellyfinSync.Tests/NfoWriterTests.cs`, line 1274) runs `/usr/bin/stat -c %F`, which is GNU syntax, and its current users are Linux-only tests. The plan runs AC2 on every system but Windows.
+   - *Why minor:* the criteria are right; only the assertion needs care.
+   - *Instruction:* in the AC2 tests, assert that the target has no link target (`new FileInfo(nfoPath).LinkTarget` is null) and that it holds the new watch state. Use `ReadFileType` only in the Linux-only AC1 test. `File.Exists(nfoPath + ".tmp")` being false is a valid "nothing is left" check for links, including dangling ones.
+
+**Not verified:** on Windows, whether `File.Delete` removes a symbolic link to a directory. The record says "on any platform", but the shipped container is Linux.
+
+**Side effect in the scratchpad:** another agent was using `/tmp/claude-0/s/185077237128/scratchpad/probe` at the same time. I briefly placed a `p.cs` and a `probe.csproj` there. If that agent saw a CS8802 build error, my `p.cs` caused it. I have removed `p.cs`. The `probe.csproj` there now carries a later timestamp than my write, so it appears to be the other agent's own. I changed nothing in the repository.

@@ -39,5 +39,5 @@ exclusively; an entry that cannot be removed fails the item. The rules are state
   tried again on its next write.
 - A directory at the temporary path still fails its item: it is not removed, because it may hold a user's files.
 - Two instances on one volume can remove each other's temporary file, so one can install the other's unfinished file.
-  They could already disturb each other before; such a setup stays uncoordinated.
+  Before, the exclusive open refused a second writer while the first was still writing, so this could happen only between closing the file and the rename; now it can happen during the whole write. Such a setup stays uncoordinated.
 - Links in the folders above the target are still followed ([0004](0004-unmapped-paths-are-skipped.md)).
