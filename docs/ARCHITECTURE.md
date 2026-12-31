@@ -178,7 +178,8 @@ Plex path becomes a local path and what a write changes in an `.nfo` file is sta
    be one, from `Worker`, but the guard is cheap insurance) cannot interleave a read-modify-write, and a write
    replaces the file through a temporary sibling, newly created after any existing entry at its path is removed
    ([0038](decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md)), and `File.Move(overwrite: true)`. The file,
-   its atomic replace and the handling of a missing, unreadable or unsupported file are stated under
+   its atomic replace and the handling of a missing, unreadable, unsupported or not regular file
+   ([0039](decisions/0039-non-regular-state-file-means-no-mark.md)) are stated under
    [*State file*](areas/sync-pipeline.md#state-file).
 8. **`SyncStatusService`** (`src/PlexToJellyfinSync.Service/SyncStatusService.cs`) holds one
    mutable `SyncStatusViewData` behind a `Lock`, exposes immutable snapshots via `GetSnapshot()`,
