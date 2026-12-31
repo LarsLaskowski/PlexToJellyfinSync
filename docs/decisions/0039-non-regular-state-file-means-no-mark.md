@@ -1,6 +1,6 @@
 # 0039: A state file that is not a regular file means "no mark" and is not opened
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-31
 - **Area:** Sync pipeline
 - **Source:** Issue #358

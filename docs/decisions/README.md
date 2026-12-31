@@ -104,5 +104,5 @@ once in the [area document](../areas/README.md) of the record's area, and the re
 | [0036](0036-non-regular-nfo-target-is-skipped.md) | An existing NFO target that is not a regular file is skipped before it is opened | Accepted | 2026-11-28 |
 | [0037](0037-movie-nfo-existence-answer-is-reused.md) | An existing `movie.nfo` found while choosing the target goes straight to the update | Accepted | 2026-12-27 |
 | [0038](0038-entry-at-the-nfo-temporary-path-is-removed.md) | An existing entry at a temporary path is removed, never opened | Accepted | 2026-12-30 |
-| [0039](0039-non-regular-state-file-means-no-mark.md) | A state file that is not a regular file means "no mark" and is not opened | Proposed | 2026-12-31 |
+| [0039](0039-non-regular-state-file-means-no-mark.md) | A state file that is not a regular file means "no mark" and is not opened | Accepted | 2026-12-31 |
 <!-- project:end index -->
