@@ -52,3 +52,4 @@ skipped with a warning before it is opened; a failure to read the type fails the
 - The service project allows unsafe code for the generated interop; the project's own sources hold none.
 - The check covers the target only; an entry at the temporary path `<target>.tmp` is removed instead
   ([0038](0038-entry-at-the-nfo-temporary-path-is-removed.md)).
+- The state file uses the same check with another outcome ([0039](0039-non-regular-state-file-means-no-mark.md)).
