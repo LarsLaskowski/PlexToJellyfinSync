@@ -1233,6 +1233,27 @@ public sealed class StateStoreTests
     }
 
     /// <summary>
+    /// A link to a regular file at the state file path is followed: its mark is returned and nothing is logged
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC4")]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task StateStoreWithLinkToRegularFileReadsMark()
+    {
+        var linkedPath = Path.Combine(_tempDirectory, "linked.json");
+
+        CreateStateFileLink(linkedPath);
+        await File.WriteAllTextAsync(linkedPath, CreateContentWithVersion("1"), _testContext.CancellationToken);
+
+        var logger = new RecordingStateStoreLogger();
+        var mark = await CreateStore(logger).GetHighWaterMarkAsync(_testContext.CancellationToken);
+
+        Assert.AreEqual(_mark, mark, "The mark of the linked file should be returned!");
+        Assert.IsEmpty(logger.Entries, "Reading through a link to a regular file should log nothing!");
+    }
+
+    /// <summary>
     /// A dangling link at the state file path yields no mark and the read warning with the file type failure
     /// </summary>
     /// <returns>Returns a task representing the asynchronous operation</returns>
