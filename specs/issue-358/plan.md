@@ -157,3 +157,28 @@ blocked open bypassed it.
 
 None. The dangling link at `state.json` keeps failing the write, visibly and as today (fact 8): it can stand for a
 volume that is not mounted, where replacing it would hide the mistake.
+
+## Challenge notes
+
+The plan holds up: root cause, approach, tier `standard`, alternatives and test design all survived the check. Two minor objections, both wording in the documents.
+
+**What I checked**
+- **Root cause:** `StateStore.ReadAsync` guards only with `File.Exists`, and both public methods call it while holding `_gate`. `StateStore` is the only code in `src` that opens `state.json`.
+- **Probes on .NET 11.0.101:**
+  - `File.Exists` is true for a socket, a dangling link and a link loop.
+  - `GetUnixFileMode` on a dangling link throws `FileNotFoundException` (fact 8).
+  - `File.Move(overwrite: true)` replaces a socket and a link to `/dev/null`, and leaves the device alone (fact 6; the socket was not covered there).
+  - Not re-run: the FIFO, `/dev/zero` and 3 GiB probes.
+- **Tests:** by reading, not running, every test except AC4's would fail on the skeleton.
+  - The FIFO tests hit the hang guard.
+  - A `/dev/null` link logs the corrupt error instead of the new warning.
+  - A socket or dangling link gives the old `ReadFailed` entry or a different exception message.
+- **`statx` refused:** a host that refuses the call then fails every history run that finds a state file. Record 0039 states and accepts this, so it is no objection.
+
+**Objections**
+
+1. **minor: record 0039, *Context*, has a wrong sentence about the restart.** It says a restart ends the stall. The FIFO stays at `state.json`, and `Worker.ExecuteAsync` calls `SafeProcessHistoryAsync` again after the start (`src/PlexToJellyfinSync/Worker.cs:126`), so the first history run after a restart blocks again. The wording fits an NFO target (0036), not this file. It is minor because the decision does not depend on it. Exact edit in `docs/decisions/0039-non-regular-state-file-means-no-mark.md`:
+   - As it stands: "A FIFO there blocks the open, which no cancellation interrupts, so the history run never ends, and no later run starts, until the application is restarted; a device that never ends fills the memory."
+   - Should read: "A FIFO there blocks the open, which no cancellation interrupts, so the history run never ends and no later run starts; a restart does not help while the entry is there, since the first history run blocks again. A device that never ends fills the memory."
+
+2. **minor: the new *State file* bullet must not include directories.** The plan asks it to say "what counts as not regular (after following links)". By file type a directory, or a link to one, is not regular either, but neither reaches the new check, because `File.Exists` returns false for both (probed). A directory at `state.json` therefore reads as "no mark" with nothing logged, and the write fails in `File.Move` (probed: `IOException`, "Is a directory"). A link to a directory is replaced by the write (probed). It is minor because the behavior is unchanged and visible as a failed run. Instruction for the Dev: in `docs/areas/sync-pipeline.md`, *State file*, name the entries the bullet covers (a FIFO, a device, a socket, or a link to one). Add one sentence: "A directory of that name is not covered: it reads as a missing file, without a warning, and fails the write of the mark."

@@ -9,8 +9,8 @@
 ## Context
 
 `StateStore` opens whatever stands at `state.json`. A FIFO there blocks the open, which no cancellation interrupts, so
-the history run never ends, and no later run starts, until the application is restarted; a device that never ends fills
-the memory. [0036](0036-non-regular-nfo-target-is-skipped.md) settled how a file type is checked and why on Linux
+the history run never ends and no later run starts; a restart does not help while the entry is there, since the first
+history run blocks again. A device that never ends fills the memory. [0036](0036-non-regular-nfo-target-is-skipped.md) settled how a file type is checked and why on Linux
 only; open was what the state store does with the answer. An NFO target can be skipped, but a history run needs an
 answer to "which mark", and the file belongs to the application, not to the user's media. "No mark" is the safe state
 of [0027](0027-state-file-schema-version.md): the run seeds the mark and the full reconcile covers the gap.
