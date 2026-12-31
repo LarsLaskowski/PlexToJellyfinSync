@@ -62,13 +62,19 @@ public sealed class StateStore : IStateStore, IDisposable
 
     /// <summary>
     /// Copy the target file's Unix file mode onto the temp file so an atomic replace does not
-    /// reset permissions an operator set on a shared configuration volume
+    /// reset permissions an operator set on a shared configuration volume. On Linux the mode of a
+    /// target that is not a regular file is not copied
     /// </summary>
     /// <param name="tempPath">Temp file path</param>
     /// <param name="path">Target path</param>
     private static void PreserveFileMode(string tempPath, string path)
     {
         if (OperatingSystem.IsWindows() || File.Exists(path) == false)
+        {
+            return;
+        }
+
+        if (OperatingSystem.IsLinux() && NativeMethods.IsRegularFile(path) == false)
         {
             return;
         }
@@ -98,7 +104,7 @@ public sealed class StateStore : IStateStore, IDisposable
     }
 
     /// <summary>
-    /// Read the persisted state file
+    /// Read the persisted state file. On Linux an entry that is not a regular file is not opened
     /// </summary>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>The persisted state, or a new instance</returns>
@@ -111,6 +117,13 @@ public sealed class StateStore : IStateStore, IDisposable
 
         try
         {
+            if (OperatingSystem.IsLinux() && NativeMethods.IsRegularFile(_filePath) == false)
+            {
+                StateStoreLog.NonRegularFileIgnored(_logger, _filePath);
+
+                return new SyncStateFile();
+            }
+
             var state = await DeserializeFileAsync(cancellationToken).ConfigureAwait(false);
 
             if (state is null)
