@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
 
@@ -1107,6 +1109,176 @@ public sealed class StateStoreTests
     }
 
     /// <summary>
+    /// A FIFO at the state file path is not opened: no mark, one warning, and the FIFO stays
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task StateStoreWithFifoReturnsNullAndLogsWarning()
+    {
+        CreateStateFileFifo();
+
+        var logger = new RecordingStateStoreLogger();
+        var store = CreateStore(logger);
+
+        var read = Task.Run(() => store.GetHighWaterMarkAsync(_testContext.CancellationToken), _testContext.CancellationToken);
+
+        await UnixSpecialFile.WaitWithHangGuardAsync(read, GetStateFilePath(), FileAccess.Write, "The read blocked on the FIFO instead of ignoring it!", _testContext.CancellationToken);
+
+        AssertIgnoredAsNonRegular(await read, logger);
+        Assert.AreEqual("fifo", UnixSpecialFile.ReadFileType(GetStateFilePath()), "The entry must still be the FIFO!");
+    }
+
+    /// <summary>
+    /// A socket at the state file path yields no mark and one warning, and stays
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task StateStoreWithSocketReturnsNullAndLogsWarning()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+
+        socket.Bind(new UnixDomainSocketEndPoint(GetStateFilePath()));
+
+        var logger = new RecordingStateStoreLogger();
+        var mark = await CreateStore(logger).GetHighWaterMarkAsync(_testContext.CancellationToken);
+
+        AssertIgnoredAsNonRegular(mark, logger);
+        Assert.AreEqual("socket", UnixSpecialFile.ReadFileType(GetStateFilePath()), "The entry must still be the socket!");
+    }
+
+    /// <summary>
+    /// A symbolic link to a device at the state file path yields no mark and one warning, and stays
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC1")]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task StateStoreWithDeviceLinkReturnsNullAndLogsWarning()
+    {
+        CreateStateFileLink("/dev/null");
+
+        var logger = new RecordingStateStoreLogger();
+        var mark = await CreateStore(logger).GetHighWaterMarkAsync(_testContext.CancellationToken);
+
+        AssertIgnoredAsNonRegular(mark, logger);
+        Assert.AreEqual("/dev/null", new FileInfo(GetStateFilePath()).LinkTarget, "The entry must still be the link to the device!");
+    }
+
+    /// <summary>
+    /// A write replaces a FIFO at the state file path by a regular file with the new mark, warning once
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC2")]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task StateStoreWithFifoIsReplacedByNextWrite()
+    {
+        CreateStateFileFifo();
+
+        var logger = new RecordingStateStoreLogger();
+        var store = CreateStore(logger);
+
+        await WriteOverFifoAsync(store);
+
+        await AssertReplacedByRegularFileAsync(store, logger);
+    }
+
+    /// <summary>
+    /// A write replaces a link to a device at the state file path by a regular file with the new mark, warning once
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC2")]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task StateStoreWithDeviceLinkIsReplacedByNextWrite()
+    {
+        CreateStateFileLink("/dev/null");
+
+        var logger = new RecordingStateStoreLogger();
+        var store = CreateStore(logger);
+
+        await store.SetHighWaterMarkAsync(_mark, _testContext.CancellationToken);
+
+        await AssertReplacedByRegularFileAsync(store, logger);
+    }
+
+    /// <summary>
+    /// The state file that replaces a FIFO has the mode of a newly created file, not the FIFO's
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC3")]
+    [OSCondition(OperatingSystems.Linux)]
+    [SupportedOSPlatform("linux")]
+    public async Task StateStoreWithFifoDoesNotPassItsFileModeOn()
+    {
+        var referencePath = Path.Combine(_tempDirectory, "reference.txt");
+
+        CreateStateFileFifo();
+        File.SetUnixFileMode(GetStateFilePath(),
+                             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                             | UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+                             | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute);
+        await File.WriteAllTextAsync(referencePath, "Reference", _testContext.CancellationToken);
+
+        await WriteOverFifoAsync(CreateStore());
+
+        Assert.AreEqual(File.GetUnixFileMode(referencePath), File.GetUnixFileMode(GetStateFilePath()), "The state file must have the mode of a newly created file, not the replaced entry's!");
+    }
+
+    /// <summary>
+    /// A dangling link at the state file path yields no mark and the read warning with the file type failure
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC5")]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task StateStoreWithDanglingLinkReturnsNullAndLogsReadFailure()
+    {
+        CreateStateFileLink(Path.Combine(_tempDirectory, "missing.json"));
+
+        var logger = new RecordingStateStoreLogger();
+        var mark = await CreateStore(logger).GetHighWaterMarkAsync(_testContext.CancellationToken);
+
+        Assert.IsNull(mark, "A dangling link should yield no mark!");
+        Assert.HasCount(1, logger.Entries, "Exactly one entry should be logged!");
+        Assert.AreEqual(LogLevel.Warning, logger.Entries[0].Level, "The read failure should be logged as a warning!");
+        Assert.AreEqual($"Could not read state file {GetStateFilePath()}, starting fresh", logger.Entries[0].Message, "The existing read failure message should be logged!");
+        Assert.IsExactInstanceOfType<IOException>(logger.Entries[0].Exception, "The file type failure should be attached!");
+        Assert.AreEqual(GetFileTypeFailureMessage(), logger.Entries[0].Exception?.Message, "The failure should name the path and the system error!");
+    }
+
+    /// <summary>
+    /// A write over a dangling link at the state file path fails with the file type failure and keeps the link
+    /// </summary>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    [TestMethod]
+    [TestCategory("AC5")]
+    [OSCondition(OperatingSystems.Linux)]
+    public async Task StateStoreWithDanglingLinkFailsNextWrite()
+    {
+        var linkedPath = Path.Combine(_tempDirectory, "missing.json");
+
+        CreateStateFileLink(linkedPath);
+
+        var store = CreateStore();
+
+        var exception = await Assert.ThrowsExactlyAsync<IOException>(() => store.SetHighWaterMarkAsync(_mark, _testContext.CancellationToken),
+                                                                     "A write over an entry whose type cannot be read should fail!");
+
+        Assert.AreEqual(GetFileTypeFailureMessage(), exception.Message, "The failure should name the path and the system error!");
+        Assert.AreEqual(linkedPath, new FileInfo(GetStateFilePath()).LinkTarget, "The link must stay in place!");
+        Assert.IsFalse(File.Exists(linkedPath), "The file the link points to must not be created!");
+        Assert.IsEmpty(Directory.GetFileSystemEntries(_tempDirectory, "state.json.tmp"), "A failed write must not leave the temp file behind!");
+    }
+
+    /// <summary>
     /// Create the content of a state file with a readable mark and the given raw schema version
     /// </summary>
     /// <param name="version">Raw JSON text of the schema version</param>
@@ -1114,6 +1286,93 @@ public sealed class StateStoreTests
     private static string CreateContentWithVersion(string version)
     {
         return $"{{ \"SchemaVersion\": {version}, \"HighWaterMark\": \"2026-02-03T04:05:06+00:00\" }}";
+    }
+
+    /// <summary>
+    /// Create the state directory with a FIFO at the state file path
+    /// </summary>
+    private void CreateStateFileFifo()
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        UnixSpecialFile.CreateFifo(GetStateFilePath());
+    }
+
+    /// <summary>
+    /// Create the state directory with a symbolic link at the state file path
+    /// </summary>
+    /// <param name="linkTarget">Path the link points to</param>
+    private void CreateStateFileLink(string linkTarget)
+    {
+        Directory.CreateDirectory(_tempDirectory);
+        File.CreateSymbolicLink(GetStateFilePath(), linkTarget);
+    }
+
+    /// <summary>
+    /// Write <see cref="_mark"/> while a FIFO is at the state file path, failing instead of hanging if it is opened
+    /// </summary>
+    /// <param name="store">State store under test</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    private async Task WriteOverFifoAsync(StateStore store)
+    {
+        var write = Task.Run(() => store.SetHighWaterMarkAsync(_mark, _testContext.CancellationToken), _testContext.CancellationToken);
+
+        await UnixSpecialFile.WaitWithHangGuardAsync(write, GetStateFilePath(), FileAccess.Write, "The write blocked on the FIFO instead of replacing it!", _testContext.CancellationToken);
+        await write;
+    }
+
+    /// <summary>
+    /// Assert that an entry that is not a regular file yielded no mark, only the warning and no preserved copy
+    /// </summary>
+    /// <param name="mark">Mark that was read</param>
+    /// <param name="logger">Logger of the store</param>
+    private void AssertIgnoredAsNonRegular(DateTimeOffset? mark, RecordingStateStoreLogger logger)
+    {
+        Assert.IsNull(mark, "An entry that is not a regular file should yield no mark!");
+        AssertNonRegularWarning(logger);
+        Assert.IsEmpty(Directory.GetFileSystemEntries(_tempDirectory, "state.json.corrupt"), "The entry should not be preserved as corrupt!");
+        Assert.IsEmpty(Directory.GetFileSystemEntries(_tempDirectory, "state.json.unsupported"), "The entry should not be preserved as unsupported!");
+    }
+
+    /// <summary>
+    /// Assert that the only log entry is the warning about an entry that is not a regular file
+    /// </summary>
+    /// <param name="logger">Logger of the store</param>
+    private void AssertNonRegularWarning(RecordingStateStoreLogger logger)
+    {
+        Assert.HasCount(1, logger.Entries, "Exactly one entry should be logged!");
+        Assert.AreEqual(LogLevel.Warning, logger.Entries[0].Level, "The entry should be logged as a warning!");
+        Assert.AreEqual($"State file {GetStateFilePath()} is not a regular file; starting fresh with no high-water mark", logger.Entries[0].Message, "The message should name the state file!");
+        Assert.IsNull(logger.Entries[0].Exception, "No exception should be attached!");
+    }
+
+    /// <summary>
+    /// Assert that a write replaced the entry by a regular file holding <see cref="_mark"/>, which the next
+    /// read returns, with the warning logged once
+    /// </summary>
+    /// <param name="store">State store that wrote the mark</param>
+    /// <param name="logger">Logger of the store</param>
+    /// <returns>Returns a task representing the asynchronous operation</returns>
+    private async Task AssertReplacedByRegularFileAsync(StateStore store, RecordingStateStoreLogger logger)
+    {
+        // The type is checked first: reading a FIFO left in place would block
+        Assert.AreEqual("regular file", UnixSpecialFile.ReadFileType(GetStateFilePath()), "The state file must be a regular file!");
+        await AssertWrittenWithoutLeftoverAsync(_mark);
+
+        var mark = await store.GetHighWaterMarkAsync(_testContext.CancellationToken);
+
+        Assert.AreEqual(_mark, mark, "The next read should return the new mark!");
+        AssertNonRegularWarning(logger);
+    }
+
+    /// <summary>
+    /// Get the expected message of the failure to read the file type of a dangling link at the state file path
+    /// </summary>
+    /// <returns>Expected message</returns>
+    private string GetFileTypeFailureMessage()
+    {
+        const int noSuchEntry = 2;
+
+        return $"Could not read the file type of '{GetStateFilePath()}': {Marshal.GetPInvokeErrorMessage(noSuchEntry)}";
     }
 
     /// <summary>

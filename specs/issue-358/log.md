@@ -11,3 +11,4 @@ are quoted in full.
 | 2026-12-31 13:31 | 3 Plan security | Security | VERDICT: APPROVED — no findings (opus/medium · 63,304 tokens · 12 tool uses · 60 s · 10 in · 6,450 out · 150,639 cache read · 61,489 cache write · 233,306 weighted) |
 | 2026-12-31 13:31 | 2 Challenge notes | Orchestrator | minor objections appended verbatim to plan.md; exact edit of record 0039 applied |
 | 2026-12-31 13:32 | 4 Skeleton | Dev | StateStoreLog.NonRegularFileIgnored added; Build passes, 0 warnings (sonnet/medium · 88,483 tokens · 7 tool uses · 30 s · 10 in · 1,684 out · 308,013 cache read · 88,028 cache write · 149,266 weighted) |
+| 2026-12-31 13:34 | 5 Tests first | Tester | 8 tests fail on the current code (confirmed by orchestrator run). Deferred: StateStoreWithLinkToRegularFileReadsMark (sonnet/medium · 156,633 tokens · 14 tool uses · 132 s · 15 in · 13,207 out · 875,481 cache read · 106,248 cache write · 286,408 weighted) |
