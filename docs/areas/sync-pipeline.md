@@ -166,11 +166,12 @@ the `.nfo` files and what a failure costs; the dashboard and `/health` rely on t
   exponent such as `1.0` or `1e0`, a boolean, an object, a number outside the 32-bit range — makes the file one
   that cannot be parsed.
 - The file is replaced atomically: the new content is written to `state.json.tmp` in the same directory and
-  then moved over `state.json`, keeping the existing file's Unix file mode. An existing entry at `state.json.tmp`
+  then moved over `state.json`, keeping the existing file's Unix file mode (on Linux only a regular file's).
+  An existing entry at `state.json.tmp`
   (a leftover file, a FIFO, a symbolic link) is removed, never opened, and what a link points to is not touched;
   the file is then created only if nothing is there. A directory of that name is not removed and fails the write.
-  A failed write — removing that entry, creating or serializing the temporary file, copying the file mode or the
-  move — deletes the temporary file when possible and leaves `state.json` unchanged.
+  A failed write — removing that entry, creating or serializing the temporary file, checking the file type,
+  copying the file mode or the move — deletes the temporary file when possible and leaves `state.json` unchanged.
 - Reads and writes of the file are serialized within the process. There is no coordination with a second instance
   on the same directory: it can remove the first one's temporary file, so an unfinished file can become
   `state.json`.
@@ -192,11 +193,18 @@ the `.nfo` files and what a failure costs; the dashboard and `/health` rely on t
   and `<version>` the number read. As for a file that cannot be parsed, a file that could not be moved is
   overwritten when the next mark is written; until then every read, including the one that write makes first,
   tries the move again and logs the second error again while the move keeps failing.
+- On Linux, a FIFO, device or socket at `state.json`, or a link to one, is not opened or moved: it means "no mark",
+  with the warning `State file <path> is not a regular file; starting fresh with no high-water mark` on every read.
+  The next successful write replaces it with a file that has the mode of a new one. A directory of that name is not
+  covered: it reads as a missing file, without a warning, and fails the write of the mark. An entry exchanged
+  between check and open is not caught.
 - Any other read error is logged as the warning `Could not read state file <path>, starting fresh`, with the
-  read failure attached, and treated as "no mark"; the file is not moved.
+  read failure attached, and treated as "no mark"; the file is not moved. A file type that cannot be read (a
+  dangling link; a host refusing the file-type call) belongs here and also fails the write of the mark.
 - In every "no mark" case — a missing file or one without a mark, a file that cannot be parsed, a file of an
-  unsupported version, any other read error — the next history run sets the mark to the current time and processes nothing, so plays
-  between the lost mark and that moment reach the `.nfo` files only through the next full reconcile.
+  unsupported version, an entry that is not a regular file, any other read error — the next history run sets the
+  mark to the current time and processes nothing, so plays between the lost mark and that moment reach the `.nfo`
+  files only through the next full reconcile. If writing the mark fails, that run fails instead.
 
 ### Run status
 
@@ -278,10 +286,12 @@ The application keeps one in-memory status, reset when the process starts. Its v
   file records its schema version; a file of an unknown version is set aside, not guessed at.
 - [`decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md`](../decisions/0038-entry-at-the-nfo-temporary-path-is-removed.md)
   — an existing entry at a temporary path, the state file's included, is removed, never opened.
+- [`decisions/0039-non-regular-state-file-means-no-mark.md`](../decisions/0039-non-regular-state-file-means-no-mark.md)
+  — a state file that is not a regular file is not opened and means "no mark".
 
 The rules above are implemented in `src/PlexToJellyfinSync/Worker.cs` and, under
 `src/PlexToJellyfinSync.Service/`, in `SyncOrchestrator.cs`, `LibraryReconciler.cs`, `SeriesAggregateWriter.cs`,
-`WatchAggregator.cs`, `PlexClient.cs`, `State/StateStore.cs` and `SyncStatusService.cs`.
+`WatchAggregator.cs`, `PlexClient.cs`, `State/StateStore.cs`, `NativeMethods.cs` and `SyncStatusService.cs`.
 
 ## Not here
 

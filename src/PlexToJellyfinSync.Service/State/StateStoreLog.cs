@@ -56,5 +56,13 @@ internal static partial class StateStoreLog
     [LoggerMessage(EventId = 5, EventName = "UnsupportedFileNotPreserved", Level = LogLevel.Error, Message = "State file {Path} has unsupported schema version {SchemaVersion} and could not be preserved; starting fresh with no high-water mark")]
     public static partial void UnsupportedFileNotPreserved(ILogger logger, string path, int schemaVersion);
 
+    /// <summary>
+    /// Log that the entry at the state file path is not a regular file
+    /// </summary>
+    /// <param name="logger">Logging interface</param>
+    /// <param name="path">State file path</param>
+    [LoggerMessage(EventId = 6, EventName = "NonRegularFileIgnored", Level = LogLevel.Warning, Message = "State file {Path} is not a regular file; starting fresh with no high-water mark")]
+    public static partial void NonRegularFileIgnored(ILogger logger, string path);
+
     #endregion // Methods
 }
